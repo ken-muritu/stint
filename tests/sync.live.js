@@ -11,6 +11,10 @@ const open = (url, on) => {
     return {send: t => ws.readyState === 1 && ws.send(t), close: () => ws.close()};
 };
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// Networks differ, so wait for the result instead of a fixed time.
+async function until(ok, what) {
+    for (const end = Date.now() + 15000; !ok(); await wait(20)) assert.ok(Date.now() < end, `timed out: ${what}`);
+}
 function device() {
     const d = {s: C.defaults()};
     d.link = new Link({open, state: () => d.s, applied: () => {}, status: t => { d.status = t; }});
@@ -20,8 +24,7 @@ function device() {
 
 const code = newCode(), laptop = device(), phone = device();
 laptop.link.start(code);
-await wait(1500);
-assert.equal(laptop.status, 'Linked');
+await until(() => laptop.status === 'Linked', 'first device linked');
 
 const {pin} = await offerPin(open, code);
 assert.match(pin, /^\d{6}$/);
@@ -30,10 +33,13 @@ assert.equal(await claimPin(open, pin), code);
 assert.equal(await claimPin(open, pin), null, 'a pin works once');
 
 laptop.do(C.start, 'work', 25);
-await wait(500);
-phone.link.start(await Promise.resolve(code));
 await wait(1500);
-assert.equal(phone.s.mode, 'work', 'joining device adopts the running timer');
+// Buttons pressed before linking must not override the running timer.
+phone.do(C.start, 'work', 5);
+phone.do(C.clear);
+phone.link.join(code);
+await until(() => phone.s.mode === 'work', 'joining device adopts the running timer');
+assert.equal(laptop.s.mode, 'work');
 assert.ok(Math.abs(phone.s.endAt - laptop.s.endAt) < 300);
 
 let t = Date.now();
@@ -48,12 +54,13 @@ phone.link.stop();
 laptop.do(C.toggle);
 await wait(800);
 phone.link.start(code);
-await wait(1500);
-assert.equal(phone.s.running, true, 'rejoining device catches up');
+await until(() => phone.s.running, 'rejoining device catches up');
+// A preset change travels without any timer action.
+laptop.do(C.savePreset, 'workPresets', 42);
+await until(() => phone.s.workPresets.includes(42), 'preset reaches the other device');
 
 laptop.do(C.clear);
-await wait(500);
-assert.equal(phone.s.mode, 'idle');
+await until(() => phone.s.mode === 'idle', 'clear reaches the other device');
 laptop.link.stop();
 phone.link.stop();
 console.log('sync checks passed');

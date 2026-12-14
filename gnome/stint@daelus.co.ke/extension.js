@@ -176,7 +176,7 @@ class TimerButton extends PanelMenu.Button {
         this._memo = {code};
         this._saveLink();
         this._unlinkItem.visible = true;
-        this._link.start(code);
+        this._link.join(code);
     }
 
     _say(text) {
@@ -186,9 +186,13 @@ class TimerButton extends PanelMenu.Button {
     }
 
     async _offer() {
-        if (!this._memo.code) this._join(newCode());
+        const code = this._memo.code ?? newCode();
         try {
-            const {pin} = await offerPin(this._open, this._memo.code);
+            const {pin} = await offerPin(this._open, code);
+            if (!this._link) return;
+            // Link only once there is a code to give out.
+            if (!this._memo.code) this._join(code);
+            else if (this._memo.code !== code) return;
             this._say(`${pin.slice(0, 3)} ${pin.slice(3)}   (5 minutes)`);
         } catch (_e) { this._say('No connection. Try again.'); }
     }
@@ -260,7 +264,8 @@ class TimerButton extends PanelMenu.Button {
                     } else this.start(mode, m);
                 }));
             }
-            line.add_child(chip('+', () => this._savePreset(key), 'ft-add'));
+            if (this.s[key].length < 5)
+                line.add_child(chip('+', () => this._savePreset(key), 'ft-add'));
             this._presets.add_child(line);
         }
     }

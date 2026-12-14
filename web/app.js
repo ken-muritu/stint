@@ -64,6 +64,7 @@ function render() {
     $('time').textContent = time;
     $('phase').textContent = s.sessions ? `${name} · ${s.sessions} done` : name;
     $('arc').style.strokeDashoffset = idle || !s.totalMs ? 1 : 1 - Math.min(1, ms / s.totalMs);
+    $('arc').style.visibility = idle ? 'hidden' : '';
     document.body.classList.toggle('break', s.mode === 'break');
     document.body.classList.toggle('paused', !idle && !s.running);
     document.title = idle ? 'Stint · focus timer' : `${time} · Stint`;
@@ -109,7 +110,7 @@ function buildPresets() {
             const b = document.createElement('button');
             b.textContent = m;
             b.onclick = () => act(now => C.start(s, mode, m, now));
-            b.oncontextmenu = e => { e.preventDefault(); C.deletePreset(s, key, m); save(); buildPresets(); };
+            b.oncontextmenu = e => { e.preventDefault(); C.deletePreset(s, key, m); presetsChanged(); };
             row.append(b);
         }
         const add = document.createElement('button');
@@ -120,11 +121,16 @@ function buildPresets() {
             if (m === null) return;
             C.savePreset(s, key, m);
             $('minutes').value = '';
-            save();
-            buildPresets();
+            presetsChanged();
         };
-        row.append(add);
+        if (s[key].length < 5) row.append(add);
     }
+}
+
+function presetsChanged() {
+    save();
+    link.changed();
+    buildPresets();
 }
 
 function typed() {
@@ -155,6 +161,13 @@ for (const box of document.querySelectorAll('[data-set]')) {
     box.onchange = () => act(() => { s[box.dataset.set] = box.checked; });
 }
 
+// A mouse click must not leave a control focused, or Space would press it again.
+// Keyboard users tabbing through keep their focus.
+addEventListener('mousedown', e => {
+    if (!e.target.closest('button, summary, label, input[type=checkbox]')) return;
+    e.preventDefault();
+    document.activeElement?.blur();
+});
 addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input, button, summary, a')) return;
     const keys = {' ': 'play', r: 'restart', s: 'skip', Escape: 'stop'};
@@ -171,7 +184,7 @@ $('install').onclick = async () => { await installEvent?.prompt(); $('install').
 
 // Linked devices
 const LINK_KEY = 'stint-link';
-let memo = {};
+let memo = {}, offering = false;
 try { memo = JSON.parse(localStorage.getItem(LINK_KEY)) ?? {}; } catch (_e) { /* start unlinked */ }
 const remember = () => localStorage.setItem(LINK_KEY, JSON.stringify(memo));
 
@@ -201,15 +214,20 @@ function showLinked() {
 function join(code) {
     memo = {code};
     remember();
-    link.start(code);
+    link.join(code);
     showLinked();
 }
 
 async function showCode() {
+    if (offering) return;
+    offering = true;
     $('note').textContent = '';
-    if (!memo.code) join(newCode());
+    const code = memo.code ?? newCode();
     try {
-        const {pin, ttl} = await offerPin(openSocket, memo.code);
+        const {pin, ttl} = await offerPin(openSocket, code);
+        // Link only once there is a code to give out, so being offline leaves nothing behind.
+        if (!memo.code) join(code);
+        else if (memo.code !== code) return;
         $('pin').textContent = `${pin.slice(0, 3)} ${pin.slice(3)}`;
         drawQr(linkFor(memo.code));
         $('offer').hidden = false;
@@ -217,6 +235,8 @@ async function showCode() {
         showCode.timer = setTimeout(() => { $('offer').hidden = true; }, ttl);
     } catch (_e) {
         $('note').textContent = 'Could not get a code. Check your connection and try again.';
+    } finally {
+        offering = false;
     }
 }
 
@@ -261,10 +281,10 @@ $('join').onsubmit = async e => {
 const invited = parseCode(location.hash);
 if (invited) {
     history.replaceState(null, '', location.pathname);
-    if (invited !== memo.code && confirm('Link this device to that timer? Both will show and control the same one.')) memo = {code: invited};
-    remember();
+    if (invited !== memo.code && confirm('Link this device to that timer? Both will show and control the same one.')) join(invited);
 }
-if (memo.code) link.start(memo.code);
+// A link just accepted has already started.
+if (memo.code && !link.active) link.start(memo.code);
 showLinked();
 addEventListener('online', () => link.wake());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') link.wake(); });

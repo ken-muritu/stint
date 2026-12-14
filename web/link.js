@@ -28,6 +28,14 @@ export class Link {
         this._connect();
     }
 
+    // Link to a room. Nothing done before this moment may override what the room holds.
+    join(code) {
+        this._setPending(null);
+        this.start(code);
+    }
+
+    get active() { return !!this._code; }
+
     stop() {
         this._code = null;
         this._drop();
@@ -36,6 +44,7 @@ export class Link {
 
     // The user acted here (or a phase ended here) at this local time.
     changed(at = Date.now()) {
+        if (!this._code) return;
         const now = JSON.stringify(toShared(this._state(), 0));
         if (now === this._seen) return;
         this._seen = now;
