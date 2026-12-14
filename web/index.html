@@ -49,7 +49,7 @@
   <div class="row presets" data-mode="work" data-key="workPresets"></div>
   <div class="row presets" data-mode="break" data-key="breakPresets"></div>
 
-  <form class="row" id="custom">
+  <form class="row" id="custom" method="dialog">
     <input id="minutes" inputmode="decimal" placeholder="Minutes" aria-label="Minutes" autocomplete="off">
     <button type="submit" value="work">Work</button>
     <button type="submit" value="break">Break</button>
@@ -61,7 +61,7 @@
     <div id="unlinked">
       <p>One timer on your phone and computer. Start on one, pause on the other. No account.</p>
       <button id="show">Show a code</button>
-      <form id="join" class="row">
+      <form id="join" class="row" method="dialog">
         <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" aria-label="Code from your other device">
         <button type="submit">Link</button>
       </form>
