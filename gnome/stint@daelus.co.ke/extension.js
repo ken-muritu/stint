@@ -214,7 +214,6 @@ class TimerButton extends PanelMenu.Button {
         this._linkStatus = '';
         this._unlinkItem.visible = false;
         this._pin.visible = false;
-        this._pin.label.add_style_class_name('ft-pin');
         this._refresh();
     }
 
