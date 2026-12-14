@@ -1,0 +1,17 @@
+.ft-panel { spacing: 6px; }
+.ft-ring { width: 14px; height: 14px; }
+.ft-time { font-feature-settings: "tnum"; }
+.ft-break { color: #8ae28c; }
+.ft-card { width: 260px; spacing: 8px; padding: 8px 6px 4px; }
+.ft-big { font-size: 34pt; font-weight: 300; font-feature-settings: "tnum"; }
+.ft-sub { font-size: 0.85em; opacity: 0.6; }
+.ft-row { spacing: 6px; }
+.ft-presets { spacing: 6px; }
+.ft-tag { width: 44px; font-size: 0.85em; opacity: 0.6; }
+.ft-chip { padding: 4px 6px; min-height: 0; min-width: 0; border-radius: 8px; font-weight: normal; }
+.ft-add { opacity: 0.55; }
+.ft-round { width: 36px; height: 36px; border-radius: 18px; padding: 0; margin: 0 2px; }
+.ft-main { width: 48px; height: 48px; border-radius: 24px; }
+.ft-icon { icon-size: 16px; }
+.ft-entry { padding: 4px 8px; min-height: 0; width: 90px; border-radius: 8px; }
+.ft-media-title { max-width: 160px; font-size: 0.9em; margin: 0 4px; }

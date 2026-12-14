@@ -1,0 +1,14 @@
+{
+  "uuid": "stint@daelus.co.ke",
+  "name": "Stint",
+  "description": "Focus and break timer in the top panel, with media controls.",
+  "shell-version": [
+    "50"
+  ],
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "url": "https://focus.daelus.co.ke",
+  "version-name": "1.0.0"
+}

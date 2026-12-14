@@ -1,0 +1,44 @@
+# Stint
+
+A small, precise focus and break timer. Work in stints, rest in between.
+
+**Use it:** https://focus.daelus.co.ke
+
+## What you get
+- Any length from 6 seconds to 10 hours, your own presets, and −5/−1/+1/+5 while it runs
+- Breaks start by themselves; work waits for you (both can be changed)
+- Timing is kept against the clock, so pausing never adds drift
+- A notification and a chime when each phase ends
+- Works offline. No account, no tracking: your timer stays on your device
+
+## Install
+| Device | How |
+|---|---|
+| Windows, Linux, Mac (Chrome, Edge) | Open the site, click the install icon in the address bar |
+| Mac (Safari) | File → Add to Dock |
+| iPhone, iPad | Share → Add to Home Screen |
+| Android | Browser menu → Install app |
+
+On phones keep Stint open (Settings → Keep screen on). Phones stop background web apps, so the alarm cannot ring once the screen is off.
+
+Keys: `Space` start/pause, `↑` `↓` one minute, `R` restart, `S` skip, `Esc` stop.
+
+## GNOME top bar
+For Linux with GNOME 50: a countdown ring in the panel, plus previous / play / next for whatever is playing. It keeps running on the lock screen.
+
+```sh
+curl -LO https://github.com/ken-muritu/stint/releases/latest/download/stint-gnome.zip
+gnome-extensions install --force stint-gnome.zip
+# log out and back in, then:
+gnome-extensions enable stint@daelus.co.ke
+```
+Middle-click pauses, scrolling adds or removes a minute, right-clicking a preset deletes it.
+
+## Develop
+```sh
+npm test                                   # timing core
+python3 -m http.server -d web 8000         # web app
+```
+`web/core.js` is the source of the timing logic; `npm run sync` copies it into the extension.
+
+MIT licence. Made by [Daelus](https://daelus.co.ke).

@@ -1,0 +1,369 @@
+import GObject from 'gi://GObject';
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import St from 'gi://St';
+import Clutter from 'gi://Clutter';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import * as Core from './core.js';
+
+const stateFile = name => GLib.build_filenamev([GLib.get_user_state_dir(), name]);
+const STATE_FILE = stateFile('stint.json');
+const OLD_STATE_FILE = stateFile('focus-timer.json');
+const BREAK_RGB = [0.54, 0.89, 0.55];
+const hbox = (props, kids = []) => {
+    const b = new St.BoxLayout(props);
+    kids.forEach(k => b.add_child(k));
+    return b;
+};
+const vbox = (props, kids) => hbox({orientation: Clutter.Orientation.VERTICAL, ...props}, kids);
+const text = (t, style_class) => new St.Label({text: t, style_class, y_align: Clutter.ActorAlign.CENTER});
+
+function chip(label, cb, extra = '') {
+    const b = new St.Button({style_class: `button ft-chip ${extra}`, label, can_focus: true, x_expand: true,
+        button_mask: St.ButtonMask.ONE | St.ButtonMask.THREE});
+    b.connect('clicked', (_a, mouseButton) => cb(mouseButton));
+    return b;
+}
+
+function round(icon, cb, extra = '') {
+    const b = new St.Button({style_class: `button ft-round ${extra}`, can_focus: true,
+        child: new St.Icon({icon_name: icon, style_class: 'ft-icon'})});
+    b.connect('clicked', () => cb());
+    return b;
+}
+
+const TimerButton = GObject.registerClass(
+class TimerButton extends PanelMenu.Button {
+    _init(onSettings) {
+        super._init(0.5, 'Stint');
+        this._onSettings = onSettings;
+        this._load();
+
+        // Left click opens the card; middle click pauses or resumes without opening it.
+        this._clickGesture.set_required_button(Clutter.BUTTON_PRIMARY);
+        const middle = new Clutter.ClickGesture();
+        middle.set_required_button(Clutter.BUTTON_MIDDLE);
+        middle.connect('recognize', () => this.toggle());
+        this.add_action(middle);
+
+        this._ring = new St.DrawingArea({style_class: 'ft-ring', y_align: Clutter.ActorAlign.CENTER});
+        this._ring.connect('repaint', area => this._drawRing(area));
+        this._label = text('', 'ft-time');
+        this.add_child(hbox({style_class: 'ft-panel'}, [this._ring, this._label]));
+
+        this._big = new St.Label({style_class: 'ft-big', x_align: Clutter.ActorAlign.CENTER});
+        this._sub = new St.Label({style_class: 'ft-sub', x_align: Clutter.ActorAlign.CENTER});
+        this._playBtn = round('media-playback-start-symbolic', () => this.toggle(), 'ft-main');
+        this._restartBtn = round('view-refresh-symbolic', () => this.restart());
+        this._skipBtn = round('media-skip-forward-symbolic', () => this.skip());
+        this._stopBtn = round('media-playback-stop-symbolic', () => this.clear());
+        const transport = hbox({style_class: 'ft-row', x_align: Clutter.ActorAlign.CENTER},
+            [this._restartBtn, this._playBtn, this._skipBtn, this._stopBtn]);
+        this._adjust = hbox({style_class: 'ft-row'},
+            [-5, -1, 1, 5].map(m => chip(m > 0 ? `+${m}` : `−${-m}`, () => this.addMinutes(m))));
+
+        this._presets = vbox({style_class: 'ft-presets'});
+        this._entry = new St.Entry({hint_text: 'Minutes', can_focus: true, x_expand: true, style_class: 'ft-entry'});
+        this._entry.clutter_text.connect('activate', () => this._startTyped('work'));
+        const custom = hbox({style_class: 'ft-row'},
+            [this._entry, chip('Work', () => this._startTyped('work')), chip('Break', () => this._startTyped('break'))]);
+
+        this.menu.box.add_child(vbox({style_class: 'ft-card'},
+            [this._big, this._sub, transport, this._adjust, this._presets, custom]));
+        this._buildPresets();
+
+        const settings = new PopupMenu.PopupSubMenuMenuItem('Settings');
+        const sw = (label, key) => {
+            const it = new PopupMenu.PopupSwitchMenuItem(label, !!this.s[key]);
+            it.connect('toggled', (_i, on) => { this.s[key] = on; this._save(); this._onSettings(); });
+            settings.menu.addMenuItem(it);
+        };
+        sw('Auto-start breaks', 'autoBreak');
+        sw('Auto-start work', 'autoWork');
+        sw('Sound', 'sound');
+        sw('Notification', 'notify');
+        sw('Track name in panel', 'showTitle');
+        settings.menu.addAction('Reset session count', () => { this.s.sessions = 0; this._changed(); });
+        this.menu.addMenuItem(settings);
+
+        this._tick = 0;
+        this._onTick();
+    }
+
+    vfunc_event(event) {
+        const t = event.type();
+        if (t === Clutter.EventType.SCROLL) {
+            const d = event.get_scroll_direction();
+            if (d === Clutter.ScrollDirection.UP) this.addMinutes(1);
+            else if (d === Clutter.ScrollDirection.DOWN) this.addMinutes(-1);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _drawRing(area) {
+        const cr = area.get_context();
+        const [w, h] = area.get_surface_size();
+        const line = Math.max(2, w / 7), r = Math.min(w, h) / 2 - line / 2;
+        const fg = area.get_theme_node().get_foreground_color();
+        const rgb = [fg.red / 255, fg.green / 255, fg.blue / 255];
+        const arc = this.s.mode === 'break' ? BREAK_RGB : rgb;
+        cr.setLineWidth(line);
+        cr.setSourceRGBA(...rgb, this.s.mode === 'idle' ? 0.85 : 0.28);
+        cr.arc(w / 2, h / 2, r, 0, 2 * Math.PI);
+        cr.stroke();
+        if (this.s.mode !== 'idle' && this.s.totalMs > 0) {
+            const part = Math.min(1, this.remaining() / this.s.totalMs);
+            cr.setSourceRGBA(...arc, 1);
+            cr.arc(w / 2, h / 2, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * part);
+            cr.stroke();
+        }
+        cr.$dispose();
+    }
+
+    _buildPresets() {
+        this._presets.destroy_all_children();
+        for (const [mode, key, label] of [['work', 'workPresets', 'Work'], ['break', 'breakPresets', 'Break']]) {
+            const line = hbox({style_class: 'ft-row'}, [text(label, 'ft-tag')]);
+            for (const m of this.s[key]) {
+                line.add_child(chip(`${m}`, mb => {
+                    if (mb === 3) {
+                        Core.deletePreset(this.s, key, m);
+                        this._save(); this._buildPresets();
+                    } else this.start(mode, m);
+                }));
+            }
+            line.add_child(chip('+', () => this._savePreset(key), 'ft-add'));
+            this._presets.add_child(line);
+        }
+    }
+
+    _typed() {
+        const v = Core.parseMinutes(this._entry.get_text());
+        if (v !== null) return v;
+        this._entry.set_text('');
+        this._entry.grab_key_focus();
+        return null;
+    }
+
+    _startTyped(mode) {
+        const v = this._typed();
+        if (v === null) return;
+        this._entry.set_text('');
+        this.start(mode, v);
+    }
+
+    _savePreset(key) {
+        const v = this._typed();
+        if (v === null) return;
+        this._entry.set_text('');
+        Core.savePreset(this.s, key, v);
+        this._save(); this._buildPresets();
+    }
+
+    _load() {
+        for (const path of [STATE_FILE, OLD_STATE_FILE]) {
+            try {
+                const [ok, bytes] = GLib.file_get_contents(path);
+                if (ok) { this.s = Core.load(new TextDecoder().decode(bytes)); return; }
+            } catch (_e) { /* first run */ }
+        }
+        this.s = Core.defaults();
+    }
+
+    _save() {
+        try { GLib.file_set_contents(STATE_FILE, JSON.stringify(this.s)); } catch (e) { logError(e, 'stint save'); }
+    }
+
+    remaining() { return Core.remaining(this.s, Date.now()); }
+
+    _do(action, ...args) {
+        action(this.s, ...args, Date.now());
+        this._changed();
+    }
+
+    start(mode, minutes) { this._do(Core.start, mode, minutes); }
+    toggle() { this._do(Core.toggle); }
+    restart() { this._do(Core.restart); }
+    addMinutes(m) { this._do(Core.addMinutes, m); }
+    skip() { this._do(Core.skip); }
+    clear() { Core.clear(this.s); this._changed(); }
+
+    _alert(title, body) {
+        if (this.s.notify) try { Main.notify(title, body); } catch (e) { logError(e, 'stint notify'); }
+        if (this.s.sound) try { global.display.get_sound_player().play_from_theme('complete', title, null); } catch (e) { logError(e, 'stint sound'); }
+    }
+
+    _onTick() {
+        const event = Core.tick(this.s, Date.now());
+        if (event === 'break') this._alert('Time for a break', `Session ${this.s.sessions} done. Rest ${this.s.breakMin} min.`);
+        if (event === 'work') this._alert('Break over', this.s.autoWork ? 'Work has started.' : 'Press play when you are ready.');
+        if (event) this._save();
+        this._refresh();
+        this._schedule();
+    }
+
+    // Wake exactly when the displayed second changes; sleep completely when not running.
+    _schedule() {
+        if (this._tick) { GLib.source_remove(this._tick); this._tick = 0; }
+        if (!this.s.running) return;
+        this._tick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Core.nextDelay(this.s, Date.now()) + 5, () => {
+            this._tick = 0;
+            this._onTick();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _changed() { this._save(); this._refresh(); this._schedule(); }
+
+    _refresh() {
+        const {mode, running, sessions} = this.s;
+        const idle = mode === 'idle';
+        const rem = idle ? this.s.workMin * 60000 : this.remaining();
+        this._label.visible = !idle;
+        this._label.text = Core.clock(rem);
+        this._label.style_class = `ft-time${mode === 'break' ? ' ft-break' : ''}`;
+        this._label.opacity = running ? 255 : 140;
+        this._ring.queue_repaint();
+        this._big.text = Core.clock(rem);
+        const name = idle ? 'Ready' : `${mode === 'work' ? 'Work' : 'Break'}${running ? '' : ', paused'}`;
+        this._sub.text = sessions ? `${name} · ${sessions} done` : name;
+        this._playBtn.child.icon_name = running ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+        for (const b of [this._restartBtn, this._skipBtn, this._stopBtn, ...this._adjust.get_children()]) {
+            b.reactive = !idle;
+            b.opacity = idle ? 90 : 255;
+        }
+    }
+
+    destroy() {
+        if (this._tick) { GLib.source_remove(this._tick); this._tick = 0; }
+        super.destroy();
+    }
+});
+
+class MediaControls {
+    constructor(showTitle) {
+        this._showTitle = showTitle;
+        this._players = new Map();   // bus name -> {proxy}
+        this._active = null;
+        this._cancel = new Gio.Cancellable();
+        this.actor = new St.BoxLayout({visible: false, y_align: Clutter.ActorAlign.CENTER});
+        const mk = (icon, method) => {
+            const b = new St.Button({style_class: 'panel-button', can_focus: true, reactive: true, track_hover: true,
+                child: new St.Icon({icon_name: icon, style_class: 'system-status-icon'})});
+            b.connect('clicked', () => this._call(method));
+            this.actor.add_child(b);
+            return b;
+        };
+        mk('media-skip-backward-symbolic', 'Previous');
+        this._play = mk('media-playback-start-symbolic', 'PlayPause');
+        mk('media-skip-forward-symbolic', 'Next');
+        this._title = new St.Label({text: '', y_align: Clutter.ActorAlign.CENTER, style_class: 'ft-media-title'});
+        this._title.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
+        this.actor.add_child(this._title);
+
+        this._bus = Gio.DBus.session;
+        this._sub = this._bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+            '/org/freedesktop/DBus', null, Gio.DBusSignalFlags.NONE, (_c, _s, _p, _i, _n, params) => {
+                const [name, , newOwner] = params.deepUnpack();
+                if (!name.startsWith('org.mpris.MediaPlayer2.')) return;
+                if (newOwner) this._add(name); else this._remove(name);
+            });
+        this._bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ListNames',
+            null, null, Gio.DBusCallFlags.NONE, -1, this._cancel, (c, res) => {
+                try {
+                    const [names] = c.call_finish(res).deepUnpack();
+                    names.filter(n => n.startsWith('org.mpris.MediaPlayer2.')).forEach(n => this._add(n));
+                } catch (_e) { /* cancelled */ }
+            });
+    }
+
+    _add(name) {
+        if (this._players.has(name)) return;
+        this._players.set(name, null);
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, null, name,
+            '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', this._cancel, (_s, res) => {
+                try {
+                    const proxy = Gio.DBusProxy.new_for_bus_finish(res);
+                    if (!this._players.has(name)) return;
+                    this._players.set(name, proxy);
+                    proxy.connect('g-properties-changed', () => { this._pick(name); });
+                    this._pick(name);
+                } catch (_e) { this._players.delete(name); }
+            });
+    }
+
+    _remove(name) {
+        this._players.delete(name);
+        if (this._active === name) this._active = null;
+        this._pick();
+    }
+
+    _status(name) {
+        const p = this._players.get(name);
+        return p?.get_cached_property('PlaybackStatus')?.deepUnpack() ?? 'Stopped';
+    }
+
+    _pick(preferred) {
+        if (preferred && this._players.get(preferred) && this._status(preferred) === 'Playing') this._active = preferred;
+        if (!this._active || !this._players.get(this._active) ||
+            (this._status(this._active) !== 'Playing' &&
+             [...this._players.keys()].some(n => this._players.get(n) && this._status(n) === 'Playing')))
+            this._active = [...this._players.keys()].find(n => this._players.get(n) && this._status(n) === 'Playing') ??
+                [...this._players.keys()].find(n => this._players.get(n)) ?? null;
+        this._update();
+    }
+
+    _update() {
+        if (this._cancel.is_cancelled()) return;   // late player signals after disable
+        const proxy = this._active ? this._players.get(this._active) : null;
+        this.actor.visible = !!proxy && !Main.sessionMode.isLocked;
+        if (!proxy) return;
+        const playing = this._status(this._active) === 'Playing';
+        this._play.child.icon_name = playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+        let text = '';
+        try {
+            const meta = proxy.get_cached_property('Metadata')?.deepUnpack() ?? {};
+            const title = meta['xesam:title']?.deepUnpack() ?? '';
+            const artist = meta['xesam:artist']?.deepUnpack()?.[0] ?? '';
+            text = artist && title ? `${artist} – ${title}` : title || artist;
+        } catch (_e) { /* ignore */ }
+        this._title.text = text;
+        this._title.visible = this._showTitle() && !!text;
+    }
+
+    refresh() { this._update(); }
+
+    _call(method) {
+        const proxy = this._active ? this._players.get(this._active) : null;
+        if (!proxy) return;
+        proxy.call(method, null, Gio.DBusCallFlags.NONE, -1, null, null);
+    }
+
+    destroy() {
+        this._cancel.cancel();
+        if (this._sub) this._bus.signal_unsubscribe(this._sub);
+        this._players.clear();
+        this.actor.destroy();
+    }
+}
+
+export default class StintExtension extends Extension {
+    enable() {
+        this._timer = new TimerButton(() => this._media?.refresh());
+        Main.panel.addToStatusArea(this.uuid, this._timer, 1, 'center');
+        this._media = new MediaControls(() => this._timer.s.showTitle);
+        Main.panel._rightBox.insert_child_at_index(this._media.actor, 0);
+        this._modeId = Main.sessionMode.connect('updated', () => this._media?.refresh());
+    }
+
+    // 'unlock-dialog' is listed in metadata.json so the countdown and alarm still work on the lock screen.
+    disable() {
+        if (this._modeId) { Main.sessionMode.disconnect(this._modeId); this._modeId = 0; }
+        this._media?.destroy(); this._media = null;
+        this._timer?.destroy(); this._timer = null;
+    }
+}

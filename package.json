@@ -1,0 +1,11 @@
+{
+  "name": "stint",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "sync": "cp web/core.js gnome/stint@daelus.co.ke/core.js",
+    "pack": "cd gnome/stint@daelus.co.ke && zip -q -r ../../stint-gnome.zip extension.js core.js metadata.json stylesheet.css"
+  }
+}
