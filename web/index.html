@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stint · focus timer</title>
-<meta name="description" content="A small, precise focus and break timer. Free, works offline, installs on Windows, Mac, Linux, Android and iPhone.">
+<meta name="description" content="A free focus and break timer that stays in step across your phone and computer. No account. Works offline.">
 <meta name="theme-color" content="#141519">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -12,11 +12,18 @@
 <link rel="stylesheet" href="style.css">
 <meta property="og:title" content="Stint · focus timer">
 <meta property="og:description" content="Work in stints, rest in between. Free and works offline.">
-<meta property="og:image" content="https://focus.daelus.co.ke/icons/icon-512.png">
+<meta property="og:image" content="https://focus.daelus.co.ke/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://focus.daelus.co.ke/">
 </head>
 <body>
-<main>
+<header>
   <h1>Stint</h1>
+  <p>Work in stints. Rest in between.</p>
+  <p id="linked" hidden></p>
+</header>
+<main>
+  <div class="column app">
   <section class="dial" aria-label="Timer">
     <svg viewBox="0 0 120 120" aria-hidden="true">
       <circle class="track" cx="60" cy="60" r="54"/>
@@ -48,6 +55,31 @@
     <button type="submit" value="break">Break</button>
   </form>
 
+
+  <details id="devices">
+    <summary>Link your devices</summary>
+    <div id="unlinked">
+      <p>One timer on your phone and computer. Start on one, pause on the other. No account.</p>
+      <button id="show">Show a code</button>
+      <form id="join" class="row">
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" aria-label="Code from your other device">
+        <button type="submit">Link</button>
+      </form>
+    </div>
+    <div id="paired" hidden>
+      <p>This device is linked and stays linked.</p>
+      <div class="row"><button id="another">Add another device</button><button id="unlink">Unlink</button></div>
+    </div>
+    <div id="offer" hidden>
+      <p>Type this on your other device, under Link your devices:</p>
+      <output id="pin"></output>
+      <p>Valid for 5 minutes, one use. Or scan with a phone camera:</p>
+      <canvas id="qr" role="img" aria-label="QR code that links another device"></canvas>
+      <button id="copy">Copy link</button>
+    </div>
+    <p id="note" role="status"></p>
+  </details>
+
   <details>
     <summary>Settings</summary>
     <label>Auto-start breaks <input type="checkbox" data-set="autoBreak"></label>
@@ -59,21 +91,36 @@
     <p>Right-click or long-press a preset to delete it. Keys: Space, ↑ ↓, R, S, Esc.</p>
   </details>
 
-  <details id="get">
-    <summary>Get the app</summary>
-    <button id="install" hidden>Install Stint</button>
-    <ul>
-      <li><b>Windows, Linux, Mac (Chrome or Edge):</b> click the install icon in the address bar.</li>
-      <li><b>Mac (Safari):</b> File, then Add to Dock.</li>
-      <li><b>iPhone, iPad:</b> Share, then Add to Home Screen.</li>
-      <li><b>Android:</b> browser menu, then Install app.</li>
-      <li><b>Linux with GNOME 50:</b> a top-bar version with player controls. <a href="https://github.com/ken-muritu/stint/releases/latest/download/stint-gnome.zip">Download</a> · <a href="https://github.com/ken-muritu/stint#gnome-top-bar">how to install</a></li>
-    </ul>
-    <p>On phones, keep Stint open (turn on Keep screen on). A phone stops background web apps, so the alarm cannot ring once the screen is off.</p>
-  </details>
+  </div>
 
-  <footer>Your timer stays on this device. <a href="https://github.com/ken-muritu/stint">Source</a> · <a href="https://daelus.co.ke">Daelus</a></footer>
+  <div class="column about">
+    <section>
+      <h2>Set your own rhythm</h2>
+      <p>25 and 5, 50 and 10, or anything you type. Save the lengths you use. Add or remove minutes while it runs.</p>
+    </section>
+    <section>
+      <h2>One timer, every screen</h2>
+      <p>Link with a 6-digit code. A pause on your phone pauses your laptop. It catches up after being offline.</p>
+    </section>
+    <section>
+      <h2>Exact and quiet</h2>
+      <p>Timed against the clock, so pausing never drifts. No ads, no sign-up, no tracking. Works offline.</p>
+    </section>
+    <section id="get">
+      <h2>Get the app</h2>
+      <button id="install" hidden>Install Stint</button>
+      <ul>
+        <li data-os="desktop"><b>Windows, Linux, Mac (Chrome, Edge):</b> the install icon in the address bar.</li>
+        <li data-os="mac"><b>Mac (Safari):</b> File, then Add to Dock.</li>
+        <li data-os="ios"><b>iPhone, iPad:</b> Share, then Add to Home Screen.</li>
+        <li data-os="android"><b>Android:</b> browser menu, then Install app.</li>
+        <li data-os="linux"><b>Linux top bar (GNOME 50):</b> with player controls. <a href="https://github.com/ken-muritu/stint/releases/latest/download/stint-gnome.zip">Download</a> · <a href="https://github.com/ken-muritu/stint#gnome-top-bar">How to install</a></li>
+      </ul>
+      <p>On phones, keep Stint open (Settings, Keep screen on). A phone stops background web apps, so the alarm cannot ring once the screen is off.</p>
+    </section>
+  </div>
 </main>
+<footer><a href="privacy.html">Privacy</a> · <a href="https://github.com/ken-muritu/stint">Source</a> · <a href="https://daelus.co.ke">Daelus</a></footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>

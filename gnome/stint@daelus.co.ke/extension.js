@@ -1,6 +1,7 @@
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -8,10 +9,42 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Core from './core.js';
+import {Link, newCode, parseCode, offerPin, claimPin} from './link.js';
 
 const stateFile = name => GLib.build_filenamev([GLib.get_user_state_dir(), name]);
 const STATE_FILE = stateFile('stint.json');
 const OLD_STATE_FILE = stateFile('focus-timer.json');
+const LINK_FILE = stateFile('stint-link.json');
+
+// The WebSocket adapter link.js expects, built on libsoup.
+function socketOpener(session) {
+    return (url, on) => {
+        const cancel = new Gio.Cancellable();
+        let conn = null, closed = false;
+        const message = Soup.Message.new('GET', url.replace(/^ws/, 'http'));
+        session.websocket_connect_async(message, null, [], GLib.PRIORITY_DEFAULT, cancel, (s, res) => {
+            try {
+                conn = s.websocket_connect_finish(res);
+            } catch (_e) {
+                if (!closed) on.close();
+                return;
+            }
+            if (closed) return conn.close(Soup.WebsocketCloseCode.NORMAL, null);
+            conn.connect('message', (_c, _type, bytes) => on.message(new TextDecoder().decode(bytes.toArray())));
+            conn.connect('closed', () => { if (!closed) on.close(); });
+            on.open();
+        });
+        const isOpen = () => conn?.get_state() === Soup.WebsocketState.OPEN;
+        return {
+            send: text => { if (isOpen()) conn.send_text(text); },
+            close: () => {
+                closed = true;
+                cancel.cancel();
+                if (isOpen()) conn.close(Soup.WebsocketCloseCode.NORMAL, null);
+            },
+        };
+    };
+}
 const BREAK_RGB = [0.54, 0.89, 0.55];
 const hbox = (props, kids = []) => {
     const b = new St.BoxLayout(props);
@@ -88,9 +121,101 @@ class TimerButton extends PanelMenu.Button {
         sw('Track name in panel', 'showTitle');
         settings.menu.addAction('Reset session count', () => { this.s.sessions = 0; this._changed(); });
         this.menu.addMenuItem(settings);
+        this._buildLinking();
 
         this._tick = 0;
         this._onTick();
+    }
+
+    _buildLinking() {
+        this._memo = {};
+        try {
+            const [ok, bytes] = GLib.file_get_contents(LINK_FILE);
+            if (ok) this._memo = JSON.parse(new TextDecoder().decode(bytes));
+        } catch (_e) { /* not linked */ }
+        this._session = new Soup.Session();
+        this._open = socketOpener(this._session);
+        this._linkStatus = '';
+
+        const sub = new PopupMenu.PopupSubMenuMenuItem('Link devices');
+        this._pin = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
+        this._pin.visible = false;
+        this._pin.label.add_style_class_name('ft-pin');
+        this._showCode = sub.menu.addAction('Show a code', () => this._offer());
+        // Keep the menu open so the digits can be read.
+        this._showCode.activate = () => this._offer();
+        sub.menu.addMenuItem(this._pin);
+        const entryItem = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+        this._codeEntry = new St.Entry({hint_text: '6-digit code, then Enter', can_focus: true,
+            x_expand: true, style_class: 'ft-entry'});
+        this._codeEntry.clutter_text.connect('activate', () => this._claim());
+        entryItem.add_child(this._codeEntry);
+        sub.menu.addMenuItem(entryItem);
+        this._unlinkItem = sub.menu.addAction('Unlink', () => this._unlink());
+        this._unlinkItem.visible = !!this._memo.code;
+        this.menu.addMenuItem(sub);
+
+        this._link = new Link({
+            open: this._open,
+            state: () => this.s,
+            applied: () => { this._save(); this._buildPresets(); this._onTick(); this._onSettings(); },
+            status: status => { this._linkStatus = status; this._refresh(); },
+            pendingAt: this._memo.pending ?? null,
+            savePending: at => { this._memo.pending = at; this._saveLink(); },
+        });
+        if (parseCode(this._memo.code)) this._link.start(this._memo.code);
+        this._network = Gio.NetworkMonitor.get_default();
+        this._networkId = this._network.connect('network-changed', (_m, up) => { if (up) this._link.wake(); });
+    }
+
+    _saveLink() {
+        try { GLib.file_set_contents(LINK_FILE, JSON.stringify(this._memo)); } catch (e) { logError(e, 'stint link'); }
+    }
+
+    _join(code) {
+        this._memo = {code};
+        this._saveLink();
+        this._unlinkItem.visible = true;
+        this._link.start(code);
+    }
+
+    _say(text) {
+        if (!this._link) return;   // answered after the extension was turned off
+        this._pin.label.text = text;
+        this._pin.visible = true;
+    }
+
+    async _offer() {
+        if (!this._memo.code) this._join(newCode());
+        try {
+            const {pin} = await offerPin(this._open, this._memo.code);
+            this._say(`${pin.slice(0, 3)} ${pin.slice(3)}   (5 minutes)`);
+        } catch (_e) { this._say('No connection. Try again.'); }
+    }
+
+    async _claim() {
+        const typed = this._codeEntry.get_text();
+        const digits = typed.replace(/\s/g, '');
+        let code = parseCode(typed);
+        try {
+            if (!code && /^\d{6}$/.test(digits)) code = await claimPin(this._open, digits);
+        } catch (_e) { return this._say('Could not check. Try again in a minute.'); }
+        if (!this._link) return;
+        if (!code) return this._say('Wrong or expired code.');
+        this._codeEntry.set_text('');
+        this._join(code);
+        this._say('Linked');
+    }
+
+    _unlink() {
+        this._link.stop();
+        this._memo = {};
+        this._saveLink();
+        this._linkStatus = '';
+        this._unlinkItem.visible = false;
+        this._pin.visible = false;
+        this._pin.label.add_style_class_name('ft-pin');
+        this._refresh();
     }
 
     vfunc_event(event) {
@@ -174,8 +299,9 @@ class TimerButton extends PanelMenu.Button {
         this.s = Core.defaults();
     }
 
-    _save() {
+    _save(at) {
         try { GLib.file_set_contents(STATE_FILE, JSON.stringify(this.s)); } catch (e) { logError(e, 'stint save'); }
+        this._link?.changed(at);
     }
 
     remaining() { return Core.remaining(this.s, Date.now()); }
@@ -198,10 +324,11 @@ class TimerButton extends PanelMenu.Button {
     }
 
     _onTick() {
+        const due = this.s.endAt;
         const event = Core.tick(this.s, Date.now());
         if (event === 'break') this._alert('Time for a break', `Session ${this.s.sessions} done. Rest ${this.s.breakMin} min.`);
         if (event === 'work') this._alert('Break over', this.s.autoWork ? 'Work has started.' : 'Press play when you are ready.');
-        if (event) this._save();
+        if (event) this._save(due);
         this._refresh();
         this._schedule();
     }
@@ -230,7 +357,8 @@ class TimerButton extends PanelMenu.Button {
         this._ring.queue_repaint();
         this._big.text = Core.clock(rem);
         const name = idle ? 'Ready' : `${mode === 'work' ? 'Work' : 'Break'}${running ? '' : ', paused'}`;
-        this._sub.text = sessions ? `${name} · ${sessions} done` : name;
+        this._sub.text = [name, sessions ? `${sessions} done` : '',
+            this._memo?.code ? this._linkStatus.toLowerCase() : ''].filter(Boolean).join(' · ');
         this._playBtn.child.icon_name = running ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         for (const b of [this._restartBtn, this._skipBtn, this._stopBtn, ...this._adjust.get_children()]) {
             b.reactive = !idle;
@@ -240,6 +368,10 @@ class TimerButton extends PanelMenu.Button {
 
     destroy() {
         if (this._tick) { GLib.source_remove(this._tick); this._tick = 0; }
+        if (this._networkId) { this._network.disconnect(this._networkId); this._networkId = 0; }
+        this._link?.stop();
+        this._link = null;
+        this._session?.abort();
         super.destroy();
     }
 });

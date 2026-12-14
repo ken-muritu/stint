@@ -120,3 +120,22 @@ export function savePreset(s, key, minutes) {
 export function deletePreset(s, key, minutes) {
     s[key] = s[key].filter(x => x !== minutes);
 }
+
+// What linked devices share. Sound, notification and display choices stay on each device.
+const SHARED = ['mode', 'running', 'leftMs', 'totalMs', 'workMin', 'breakMin', 'sessions',
+    'autoBreak', 'autoWork', 'workPresets', 'breakPresets'];
+
+// offset is (relay clock - this device's clock), so devices with wrong clocks still agree.
+export function toShared(s, offset) {
+    const wire = {};
+    for (const key of SHARED) wire[key] = s[key];
+    wire.endAt = s.running ? s.endAt + offset : 0;
+    return wire;
+}
+
+export function adopt(s, wire, offset) {
+    const next = {...s};
+    for (const key of SHARED) if (wire?.[key] !== undefined) next[key] = wire[key];
+    next.endAt = wire?.running ? wire.endAt - offset : 0;
+    Object.assign(s, load(JSON.stringify(next)));
+}

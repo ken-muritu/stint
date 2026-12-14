@@ -64,7 +64,7 @@ test('loads version 1 state and rejects junk', () => {
     assert.equal(C.load('null').mode, 'idle');
 });
 
-test('GNOME extension ships the same core', () => {
+test('GNOME extension ships the same core and link code', () => {
     const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
-    assert.equal(read('../gnome/stint@daelus.co.ke/core.js'), read('../web/core.js'));
+    for (const f of ['core.js', 'link.js']) assert.equal(read(`../gnome/stint@daelus.co.ke/${f}`), read(`../web/${f}`));
 });

@@ -1,6 +1,6 @@
 // Network first, so updates arrive at once; the cache keeps Stint working offline.
-const CACHE = 'stint-1';
-const FILES = ['./', 'style.css', 'app.js', 'core.js', 'timer-worker.js', 'manifest.webmanifest',
+const CACHE = 'stint-2';
+const FILES = ['./', 'style.css', 'app.js', 'core.js', 'link.js', 'qrcode.js', 'privacy.html', 'timer-worker.js', 'manifest.webmanifest',
     'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));

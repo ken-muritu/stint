@@ -1,0 +1,16 @@
+name = "stint-sync"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "stint-sync.muritu.top", custom_domain = true }]
+
+[durable_objects]
+bindings = [{ name = "ROOM", class_name = "Room" }, { name = "PAIR", class_name = "Pairing" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Pairing"]

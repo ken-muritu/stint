@@ -15,3 +15,4 @@
 .ft-icon { icon-size: 16px; }
 .ft-entry { padding: 4px 8px; min-height: 0; width: 90px; border-radius: 8px; }
 .ft-media-title { max-width: 160px; font-size: 0.9em; margin: 0 4px; }
+.ft-pin { font-size: 1.5em; font-feature-settings: "tnum"; color: #ffffff; }

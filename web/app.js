@@ -1,4 +1,6 @@
 import * as C from './core.js';
+import {Link, newCode, parseCode, linkFor, offerPin, claimPin} from './link.js';
+import qrcode from './qrcode.js';
 
 const KEY = 'stint';
 const $ = id => document.getElementById(id);
@@ -71,11 +73,13 @@ function render() {
 }
 
 function update() {
+    const due = s.endAt;
     const event = C.tick(s, Date.now());
     if (event === 'break') notify('Time for a break', `Session ${s.sessions} done. Rest ${s.breakMin} min.`);
     if (event === 'work') notify('Break over', s.autoWork ? 'Work has started.' : 'Press play when you are ready.');
     if (event) {
         save();
+        link.changed(due);
         // Leave the chime that is sounding now alone; book the next one after it.
         setTimeout(bookChime, 1500);
     }
@@ -90,6 +94,7 @@ function act(change) {
     if (s.notify && window.Notification?.permission === 'default') Notification.requestPermission();
     change(Date.now());
     save();
+    link.changed();
     bookChime();
     update();
 }
@@ -142,13 +147,16 @@ $('custom').onsubmit = e => {
     $('minutes').value = '';
     act(now => C.start(s, mode, m, now));
 };
+function syncBoxes() {
+    for (const box of document.querySelectorAll('[data-set]')) box.checked = s[box.dataset.set];
+}
+syncBoxes();
 for (const box of document.querySelectorAll('[data-set]')) {
-    box.checked = s[box.dataset.set];
     box.onchange = () => act(() => { s[box.dataset.set] = box.checked; });
 }
 
 addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input, button, summary')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input, button, summary, a')) return;
     const keys = {' ': 'play', r: 'restart', s: 'skip', Escape: 'stop'};
     if (keys[e.key]) { e.preventDefault(); $(keys[e.key]).click(); }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); act(now => C.addMinutes(s, e.key === 'ArrowUp' ? 1 : -1, now)); }
@@ -160,6 +168,111 @@ document.addEventListener('visibilitychange', update);
 let installEvent = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; $('install').hidden = false; });
 $('install').onclick = async () => { await installEvent?.prompt(); $('install').hidden = true; };
+
+// Linked devices
+const LINK_KEY = 'stint-link';
+let memo = {};
+try { memo = JSON.parse(localStorage.getItem(LINK_KEY)) ?? {}; } catch (_e) { /* start unlinked */ }
+const remember = () => localStorage.setItem(LINK_KEY, JSON.stringify(memo));
+
+const openSocket = (url, on) => {
+    const ws = new WebSocket(url);
+    ws.onopen = () => on.open();
+    ws.onmessage = e => on.message(e.data);
+    ws.onclose = ws.onerror = () => on.close();
+    return {send: text => { if (ws.readyState === 1) ws.send(text); }, close: () => ws.close()};
+};
+
+const link = new Link({
+    open: openSocket,
+    state: () => s,
+    applied: () => { save(); buildPresets(); syncBoxes(); bookChime(); update(); },
+    status: text => { $('linked').textContent = text; $('linked').hidden = !memo.code; },
+    pendingAt: memo.pending ?? null,
+    savePending: at => { memo.pending = at; remember(); },
+});
+
+function showLinked() {
+    $('unlinked').hidden = !!memo.code;
+    $('paired').hidden = !memo.code;
+    if (!memo.code) { $('linked').hidden = true; $('offer').hidden = true; }
+}
+
+function join(code) {
+    memo = {code};
+    remember();
+    link.start(code);
+    showLinked();
+}
+
+async function showCode() {
+    $('note').textContent = '';
+    if (!memo.code) join(newCode());
+    try {
+        const {pin, ttl} = await offerPin(openSocket, memo.code);
+        $('pin').textContent = `${pin.slice(0, 3)} ${pin.slice(3)}`;
+        drawQr(linkFor(memo.code));
+        $('offer').hidden = false;
+        clearTimeout(showCode.timer);
+        showCode.timer = setTimeout(() => { $('offer').hidden = true; }, ttl);
+    } catch (_e) {
+        $('note').textContent = 'Could not get a code. Check your connection and try again.';
+    }
+}
+
+function drawQr(text) {
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount(), cell = 5, quiet = 4, canvas = $('qr');
+    canvas.width = canvas.height = (n + quiet * 2) * cell;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000';
+    for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++)
+            if (qr.isDark(y, x)) ctx.fillRect((x + quiet) * cell, (y + quiet) * cell, cell, cell);
+}
+
+$('show').onclick = showCode;
+$('another').onclick = showCode;
+$('unlink').onclick = () => { link.stop(); memo = {}; remember(); showLinked(); };
+$('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(linkFor(memo.code)); $('note').textContent = 'Link copied.'; }
+    catch (_e) { $('note').textContent = linkFor(memo.code); }
+};
+$('join').onsubmit = async e => {
+    e.preventDefault();
+    const typed = $('code').value;
+    const digits = typed.replace(/\s/g, '');
+    let code = parseCode(typed);
+    if (!code && /^\d{6}$/.test(digits)) {
+        try { code = await claimPin(openSocket, digits); }
+        catch (_e) { $('note').textContent = 'Could not check the code. Try again in a minute.'; return; }
+    }
+    if (!code) { $('note').textContent = 'That code is wrong or has expired.'; return; }
+    $('code').value = '';
+    $('note').textContent = '';
+    join(code);
+};
+
+// Opened from a QR code or a copied link.
+const invited = parseCode(location.hash);
+if (invited) {
+    history.replaceState(null, '', location.pathname);
+    if (invited !== memo.code && confirm('Link this device to that timer? Both will show and control the same one.')) memo = {code: invited};
+    remember();
+}
+if (memo.code) link.start(memo.code);
+showLinked();
+addEventListener('online', () => link.wake());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') link.wake(); });
+
+// Point each visitor at the instructions for their device.
+const ua = navigator.userAgent;
+const os = /iPhone|iPad/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'desktop';
+document.querySelector(`[data-os="${os}"]`)?.classList.add('mine');
 
 navigator.serviceWorker?.register('sw.js');
 buildPresets();

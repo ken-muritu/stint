@@ -11,6 +11,11 @@ A small, precise focus and break timer. Work in stints, rest in between.
 - A notification and a chime when each phase ends
 - Works offline. No account, no tracking: your timer stays on your device
 
+## Link your phone and computer
+On one device open **Link your devices** and press **Show a code**. Type the 6-digit code on the other. That is it: both stay linked and show the same timer, and a pause on one pauses the other. A QR code and a copyable link work too. In the GNOME top bar the same options are under **Link devices**.
+
+The relay keeps only the timer (no names or accounts); see [privacy](https://focus.daelus.co.ke/privacy.html).
+
 ## Install
 | Device | How |
 |---|---|
@@ -39,6 +44,6 @@ Middle-click pauses, scrolling adds or removes a minute, right-clicking a preset
 npm test                                   # timing core
 python3 -m http.server -d web 8000         # web app
 ```
-`web/core.js` is the source of the timing logic; `npm run sync` copies it into the extension.
+`web/core.js` (timing) and `web/link.js` (sync) are the sources; `npm run sync` copies them into the extension. The relay is in `sync/` (`wrangler deploy`), and `node tests/sync.live.js` checks it end to end. `web/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, MIT.
 
 MIT licence. Made by [Daelus](https://daelus.co.ke).
