@@ -70,10 +70,14 @@ function round(icon, cb, extra = '') {
 
 const TimerButton = GObject.registerClass(
 class TimerButton extends PanelMenu.Button {
-    _init(onSettings) {
+    _init(onSettings, mediaCall) {
         super._init(0.5, 'Stint');
         this._onSettings = onSettings;
+        this._mediaCall = mediaCall;
+        this._m = {has: false, playing: false, title: '', artist: '', text: ''};
+        this._xId = 0;
         this._load();
+        this.add_style_class_name('ft-island');
 
         // Left click opens the card; middle click pauses or resumes without opening it.
         this._clickGesture.set_required_button(Clutter.BUTTON_PRIMARY);
@@ -85,7 +89,27 @@ class TimerButton extends PanelMenu.Button {
         this._ring = new St.DrawingArea({style_class: 'ft-ring', y_align: Clutter.ActorAlign.CENTER});
         this._ring.connect('repaint', area => this._drawRing(area));
         this._label = text('', 'ft-time');
-        this.add_child(hbox({style_class: 'ft-panel'}, [this._ring, this._label]));
+        // One island: the timer and what is playing share a single pill. Hover shows the transport controls.
+        const ctl = (icon, method) => {
+            const b = new St.Button({style_class: 'ft-ibtn', can_focus: true, reactive: true, track_hover: true,
+                child: new St.Icon({icon_name: icon, style_class: 'ft-icon'})});
+            b.connect('clicked', () => {
+                this._mediaCall?.(method);
+                // These buttons sit on the panel button: do not let the same click open the card.
+                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => { this.menu.close(false); return GLib.SOURCE_REMOVE; });
+            });
+            return b;
+        };
+        this._iPlay = ctl('media-playback-start-symbolic', 'PlayPause');
+        this._iCtl = hbox({style_class: 'ft-ictl', visible: false, opacity: 0},
+            [ctl('media-skip-backward-symbolic', 'Previous'), this._iPlay, ctl('media-skip-forward-symbolic', 'Next')]);
+        this._iTitle = new St.Label({style_class: 'ft-media-title', y_align: Clutter.ActorAlign.CENTER});
+        this._iTitle.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
+        this._iNote = new St.Icon({icon_name: 'audio-x-generic-symbolic', style_class: 'ft-icon ft-note'});
+        this._iMedia = hbox({style_class: 'ft-imedia', visible: false}, [this._iNote, this._iTitle, this._iCtl]);
+        this._iSep = new St.Widget({style_class: 'ft-sep', visible: false, y_align: Clutter.ActorAlign.CENTER});
+        this.add_child(hbox({style_class: 'ft-panel'}, [this._ring, this._label, this._iSep, this._iMedia]));
+        this.connect('notify::hover', () => this._expandLater(this.hover, this.hover ? 180 : 500));
 
         this._big = new St.Label({style_class: 'ft-big', x_align: Clutter.ActorAlign.CENTER});
         this._sub = new St.Label({style_class: 'ft-sub', x_align: Clutter.ActorAlign.CENTER});
@@ -98,6 +122,15 @@ class TimerButton extends PanelMenu.Button {
         this._adjust = hbox({style_class: 'ft-row'},
             [-5, -1, 1, 5].map(m => chip(m > 0 ? `+${m}` : `−${-m}`, () => this.addMinutes(m))));
 
+        this._npTitle = new St.Label({style_class: 'ft-np-title', x_align: Clutter.ActorAlign.CENTER});
+        this._npTitle.clutter_text.ellipsize = 3;
+        this._npArtist = new St.Label({style_class: 'ft-sub', x_align: Clutter.ActorAlign.CENTER});
+        const np = (icon, method) => round(icon, () => this._mediaCall?.(method));
+        this._npPlay = np('media-playback-start-symbolic', 'PlayPause');
+        this._np = vbox({style_class: 'ft-np', visible: false}, [this._npTitle, this._npArtist,
+            hbox({style_class: 'ft-row', x_align: Clutter.ActorAlign.CENTER},
+                [np('media-skip-backward-symbolic', 'Previous'), this._npPlay, np('media-skip-forward-symbolic', 'Next')])]);
+
         this._presets = vbox({style_class: 'ft-presets'});
         this._entry = new St.Entry({hint_text: 'Minutes', can_focus: true, x_expand: true, style_class: 'ft-entry'});
         this._entry.clutter_text.connect('activate', () => this._startTyped('work'));
@@ -105,7 +138,7 @@ class TimerButton extends PanelMenu.Button {
             [this._entry, chip('Work', () => this._startTyped('work')), chip('Break', () => this._startTyped('break'))]);
 
         this.menu.box.add_child(vbox({style_class: 'ft-card'},
-            [this._big, this._sub, transport, this._adjust, this._presets, custom]));
+            [this._big, this._sub, transport, this._adjust, this._presets, custom, this._np]));
         this._buildPresets();
 
         const settings = new PopupMenu.PopupSubMenuMenuItem('Settings');
@@ -350,6 +383,52 @@ class TimerButton extends PanelMenu.Button {
 
     _changed() { this._save(); this._refresh(); this._schedule(); }
 
+    setMedia(m) {
+        if (this._gone || !this._iPlay.child) return;   // late player signal after the widgets were torn down
+        const was = this._m;
+        this._m = m;
+        this._iMedia.visible = m.has;
+        this._iTitle.visible = !!this.s.showTitle && !!m.text;
+        this._iTitle.text = m.text;
+        const icon = m.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
+        this._iPlay.child.icon_name = icon;
+        this._npPlay.child.icon_name = icon;
+        this._np.visible = m.has;
+        this._npTitle.text = m.title || m.text;
+        this._npArtist.text = m.artist;
+        this._npArtist.visible = !!m.artist;
+        // A new track peeks open for a moment, like a live activity.
+        if (m.has && m.playing && m.text && m.text !== was.text) { this._expand(true); this._expandLater(false, 3500); }
+        if (!m.has) this._expand(false);
+        this._syncIsland();
+    }
+
+    // The pill only shows its black capsule while it has something to say; idle it is just the ring.
+    _syncIsland() {
+        const timer = this.s.mode !== 'idle';
+        this._iSep.visible = timer && this._m.has;
+        if (timer || this._m.has) this.add_style_class_name('ft-live'); else this.remove_style_class_name('ft-live');
+    }
+
+    _expandLater(on, delay) {
+        if (this._xId) GLib.source_remove(this._xId);
+        this._xId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => { this._xId = 0; this._expand(on); return GLib.SOURCE_REMOVE; });
+    }
+
+    _expand(on) {
+        if (!on && (this.hover || this.menu.isOpen)) return;
+        this._iCtl.remove_all_transitions();
+        if (on && this._m.has) {
+            this._iCtl.visible = true;
+            this._iCtl.ease({opacity: 255, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            this.add_style_class_name('ft-open');
+        } else {
+            this.remove_style_class_name('ft-open');
+            this._iCtl.ease({opacity: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => { this._iCtl.visible = false; }});
+        }
+    }
+
     _refresh() {
         const {mode, running, sessions} = this.s;
         const idle = mode === 'idle';
@@ -368,9 +447,12 @@ class TimerButton extends PanelMenu.Button {
             b.reactive = !idle;
             b.opacity = idle ? 90 : 255;
         }
+        this._syncIsland();
     }
 
     destroy() {
+        this._gone = true;
+        if (this._xId) { GLib.source_remove(this._xId); this._xId = 0; }
         if (this._tick) { GLib.source_remove(this._tick); this._tick = 0; }
         if (this._networkId) { this._network.disconnect(this._networkId); this._networkId = 0; }
         this._link?.stop();
@@ -380,26 +462,13 @@ class TimerButton extends PanelMenu.Button {
     }
 });
 
+// Tracks MPRIS players and reports what is playing; the island (TimerButton) draws it.
 class MediaControls {
-    constructor(showTitle) {
-        this._showTitle = showTitle;
-        this._players = new Map();   // bus name -> {proxy}
+    constructor(onChange) {
+        this._onChange = onChange;
+        this._players = new Map();   // bus name -> proxy
         this._active = null;
         this._cancel = new Gio.Cancellable();
-        this.actor = new St.BoxLayout({visible: false, y_align: Clutter.ActorAlign.CENTER});
-        const mk = (icon, method) => {
-            const b = new St.Button({style_class: 'panel-button', can_focus: true, reactive: true, track_hover: true,
-                child: new St.Icon({icon_name: icon, style_class: 'system-status-icon'})});
-            b.connect('clicked', () => this._call(method));
-            this.actor.add_child(b);
-            return b;
-        };
-        mk('media-skip-backward-symbolic', 'Previous');
-        this._play = mk('media-playback-start-symbolic', 'PlayPause');
-        mk('media-skip-forward-symbolic', 'Next');
-        this._title = new St.Label({text: '', y_align: Clutter.ActorAlign.CENTER, style_class: 'ft-media-title'});
-        this._title.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
-        this.actor.add_child(this._title);
 
         this._bus = Gio.DBus.session;
         this._sub = this._bus.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
@@ -456,24 +525,22 @@ class MediaControls {
     _update() {
         if (this._cancel.is_cancelled()) return;   // late player signals after disable
         const proxy = this._active ? this._players.get(this._active) : null;
-        this.actor.visible = !!proxy && !Main.sessionMode.isLocked;
-        if (!proxy) return;
-        const playing = this._status(this._active) === 'Playing';
-        this._play.child.icon_name = playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
-        let text = '';
-        try {
-            const meta = proxy.get_cached_property('Metadata')?.deepUnpack() ?? {};
-            const title = meta['xesam:title']?.deepUnpack() ?? '';
-            const artist = meta['xesam:artist']?.deepUnpack()?.[0] ?? '';
-            text = artist && title ? `${artist} – ${title}` : title || artist;
-        } catch (_e) { /* ignore */ }
-        this._title.text = text;
-        this._title.visible = this._showTitle() && !!text;
+        const info = {has: !!proxy && !Main.sessionMode.isLocked, playing: false, title: '', artist: '', text: ''};
+        if (proxy) {
+            info.playing = this._status(this._active) === 'Playing';
+            try {
+                const meta = proxy.get_cached_property('Metadata')?.deepUnpack() ?? {};
+                info.title = meta['xesam:title']?.deepUnpack() ?? '';
+                info.artist = meta['xesam:artist']?.deepUnpack()?.[0] ?? '';
+                info.text = info.artist && info.title ? `${info.artist} – ${info.title}` : info.title || info.artist;
+            } catch (_e) { /* ignore */ }
+        }
+        this._onChange(info);
     }
 
     refresh() { this._update(); }
 
-    _call(method) {
+    call(method) {
         const proxy = this._active ? this._players.get(this._active) : null;
         if (!proxy) return;
         proxy.call(method, null, Gio.DBusCallFlags.NONE, -1, null, null);
@@ -483,16 +550,14 @@ class MediaControls {
         this._cancel.cancel();
         if (this._sub) this._bus.signal_unsubscribe(this._sub);
         this._players.clear();
-        this.actor.destroy();
     }
 }
 
 export default class StintExtension extends Extension {
     enable() {
-        this._timer = new TimerButton(() => this._media?.refresh());
+        this._timer = new TimerButton(() => this._media?.refresh(), method => this._media?.call(method));
         Main.panel.addToStatusArea(this.uuid, this._timer, 1, 'center');
-        this._media = new MediaControls(() => this._timer.s.showTitle);
-        Main.panel._rightBox.insert_child_at_index(this._media.actor, 0);
+        this._media = new MediaControls(info => this._timer?.setMedia(info));
         this._modeId = Main.sessionMode.connect('updated', () => this._media?.refresh());
     }
 
