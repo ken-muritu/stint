@@ -29,7 +29,12 @@ On phones keep Stint open (Settings → Keep screen on). Phones stop background 
 Keys: `Space` start/pause, `↑` `↓` one minute, `R` restart, `S` skip, `Esc` stop.
 
 ## GNOME top bar
-For Linux with GNOME 50: a countdown ring in the panel, plus previous / play / next for whatever is playing. It keeps running on the lock screen.
+For Linux with GNOME 50: one **island** in the top bar. It is the clock button, with the timer, the player and live activity inside it. It keeps running on the lock screen.
+
+- **Open it** with a click or by hovering (your choice). The card holds the timer, the player with a progress bar, battery, notifications and the calendar.
+- **Live in the island:** timer finished, charging started or stopped, low battery, volume and brightness (instead of the on-screen display), browser downloads, microphone in use, screen recording, the next calendar event, incoming call and message notifications (optional), and a Focus mode that silences banners during a work block (optional).
+- **Settings:** open the card and choose *Island, dock and desktop settings…*, or run `gnome-extensions prefs stint@daelus.co.ke`. Every item above can be switched off. The same window also holds the Ubuntu Dock options and the desktop icons.
+- Downloads show the size so far, because browsers do not publish the total. Calendar events come from GNOME's calendar service (Evolution Data Server).
 
 ```sh
 curl -LO https://github.com/ken-muritu/stint/releases/latest/download/stint-gnome.zip

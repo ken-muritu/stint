@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.stint" path="/org/gnome/shell/extensions/stint/">
+    <key name="show-media" type="b"><default>true</default>
+      <summary>Show what is playing in the island</summary></key>
+    <key name="expand-on-hover" type="b"><default>true</default>
+      <summary>Show the player controls when the pointer is over the island</summary></key>
+    <key name="peek-on-track" type="b"><default>true</default>
+      <summary>Open the island briefly when the track changes</summary></key>
+    <key name="peek-seconds" type="i"><range min="1" max="15"/><default>3</default>
+      <summary>How long a new track stays open</summary></key>
+    <key name="title-width" type="i"><range min="60" max="400"/><default>150</default>
+      <summary>Track title width when closed, in pixels</summary></key>
+    <key name="solid-black" type="b"><default>true</default>
+      <summary>Draw the island as a black capsule instead of a plain panel button</summary></key>
+    <key name="open-on" type="s"><choices><choice value="click"/><choice value="hover"/><choice value="both"/></choices>
+      <default>'both'</default><summary>How the island opens its card</summary></key>
+    <key name="show-battery" type="b"><default>true</default>
+      <summary>Show battery in the card and peek when charging starts or stops</summary></key>
+    <key name="peek-notifications" type="b"><default>false</default>
+      <summary>Peek new notifications in the island</summary></key>
+    <key name="focus-dnd" type="b"><default>false</default>
+      <summary>Silence notification banners while a work block runs</summary></key>
+    <key name="osd-in-island" type="b"><default>true</default>
+      <summary>Show volume and brightness changes in the island instead of the on-screen display</summary></key>
+    <key name="show-downloads" type="b"><default>true</default>
+      <summary>Show browser downloads in the island</summary></key>
+    <key name="show-privacy" type="b"><default>true</default>
+      <summary>Show microphone use and screen recording in the island</summary></key>
+    <key name="show-next-event" type="b"><default>true</default>
+      <summary>Show the next calendar event in the island</summary></key>
+    <key name="event-lead-minutes" type="i"><range min="5" max="240"/><default>30</default>
+      <summary>How early the next event appears, in minutes</summary></key>
+  </schema>
+</schemalist>

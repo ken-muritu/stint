@@ -14,5 +14,26 @@
 .ft-main { width: 48px; height: 48px; border-radius: 24px; }
 .ft-icon { icon-size: 16px; }
 .ft-entry { padding: 4px 8px; min-height: 0; width: 90px; border-radius: 8px; }
-.ft-media-title { max-width: 160px; font-size: 0.9em; margin: 0 4px; }
+.ft-media-title { max-width: 150px; font-size: 0.9em; margin: 0 4px; }
+.ft-open .ft-media-title { max-width: 260px; }
+.ft-island { border-radius: 99px; }
+.ft-island.ft-live, .ft-island.ft-live:hover, .ft-island.ft-live:focus, .ft-island.ft-live:active, .ft-island.ft-live:checked {
+    background-color: #000; color: #fff; padding: 0 12px; margin: 3px 0; }
+.ft-sep { width: 1px; height: 12px; background-color: rgba(255,255,255,0.25); margin: 0 8px; }
+.ft-imedia { spacing: 6px; }
+.ft-note { icon-size: 14px; opacity: 0.8; }
+.ft-ictl { spacing: 2px; }
+.ft-ibtn { padding: 2px 5px; border-radius: 99px; color: #fff; }
+.ft-ibtn:hover, .ft-ibtn:focus { background-color: rgba(255,255,255,0.18); }
+.ft-np { spacing: 4px; padding-top: 8px; }
+.ft-np-title { font-weight: bold; max-width: 240px; }
 .ft-pin { font-size: 1.5em; font-feature-settings: "tnum"; color: #ffffff; }
+.ft-island.ft-live.ft-plain, .ft-island.ft-live.ft-plain:hover, .ft-island.ft-live.ft-plain:focus, .ft-island.ft-live.ft-plain:active, .ft-island.ft-live.ft-plain:checked { background-color: transparent; color: inherit; }
+.ft-plain .ft-ibtn { color: inherit; }
+.ft-act { spacing: 6px; margin-left: 8px; }
+.ft-bar { width: 240px; height: 4px; border-radius: 2px; background-color: rgba(255,255,255,0.18); margin-top: 4px; }
+.ft-bar-fill { height: 4px; border-radius: 2px; background-color: #fff; }
+.ft-card { padding: 12px 14px; }
+.ft-obar { width: 44px; height: 4px; border-radius: 2px; background-color: rgba(255,255,255,0.22); }
+.ft-obar-fill { height: 4px; border-radius: 2px; background-color: #fff; }
+.ft-act-text { max-width: 300px; font-size: 0.9em; }
