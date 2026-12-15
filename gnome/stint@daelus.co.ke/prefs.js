@@ -40,6 +40,11 @@ export default class StintPrefs extends ExtensionPreferences {
         sw(island, own, 'show-battery', 'Battery', 'Shown in the card; peeks when charging starts or stops, and when low.');
         sw(island, own, 'peek-notifications', 'Peek new notifications', 'Shows the sender and title in the island.');
         sw(island, own, 'focus-dnd', 'Focus: silence banners during work', 'Turns notification banners off while a work block runs and back on after.');
+        sw(island, own, 'osd-in-island', 'Volume and brightness', 'Show changes in the island instead of the on-screen display.');
+        sw(island, own, 'show-downloads', 'Downloads', 'Shows browser downloads while they run, and when they finish.');
+        sw(island, own, 'show-privacy', 'Microphone and screen recording', 'Shows when an app is using the microphone or the screen is being recorded.');
+        sw(island, own, 'show-next-event', 'Next calendar event', 'Shown in the island shortly before it starts.');
+        spin(island, own, 'event-lead-minutes', 'Show events this early (minutes)', 5, 240, 5);
         sw(island, own, 'solid-black', 'Black capsule', 'Turn off to use a plain panel button.');
         page.add(island);
         const timer = new Adw.PreferencesGroup({title: 'Timer',

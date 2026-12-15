@@ -8,7 +8,9 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import * as Calendar from 'resource:///org/gnome/shell/ui/calendar.js';
 import * as Core from './core.js';
+import {DownloadWatcher, MicWatcher, EventWatcher, size as fmtSize} from './live.js';
 import {Link, newCode, parseCode, offerPin, claimPin} from './link.js';
 
 const stateFile = name => GLib.build_filenamev([GLib.get_user_state_dir(), name]);
@@ -122,7 +124,10 @@ class TimerButton extends PanelMenu.Button {
         this._iSep = new St.Widget({style_class: 'ft-sep', visible: false, y_align: Clutter.ActorAlign.CENTER});
         this._iAct = hbox({style_class: 'ft-imedia ft-act', visible: false},
             [this._iActIcon = new St.Icon({icon_name: 'dialog-information-symbolic', style_class: 'ft-icon ft-note'}),
-                this._iActText = new St.Label({style_class: 'ft-media-title', y_align: Clutter.ActorAlign.CENTER})]);
+                this._iActText = new St.Label({style_class: 'ft-act-text', y_align: Clutter.ActorAlign.CENTER}),
+                this._iActBar = new St.Widget({style_class: 'ft-obar', visible: false, y_align: Clutter.ActorAlign.CENTER})]);
+        this._iActBar.add_child(this._iActFill = new St.Widget({style_class: 'ft-obar-fill'}));
+        this._sticky = new Map();   // key -> {rank, icon, text}; lowest rank shows when nothing transient is up
         this._pill = hbox({style_class: 'ft-panel'}, [this._ring, this._label, this._iSep, this._iMedia, this._iAct]);
         if (host) {
             const box = host.get_children().find(c => c.has_style_class_name?.('clock-display-box')) ?? host.get_first_child();
@@ -454,24 +459,53 @@ class TimerButton extends PanelMenu.Button {
         });
     }
 
-    // One short message in the island, like a live activity. Newest wins.
-    showActivity(icon, text, secs = 4) {
+    // One short message in the island, like a live activity. Newest wins. `level` (0..1) adds a small bar.
+    showActivity(icon, text, secs = 4, level = null) {
         if (this._gone) return;
-        this._iActIcon.icon_name = icon;
-        this._iActText.text = text;
-        this._act = true;
+        this._act = {icon, text, level};
         if (this._actId) GLib.source_remove(this._actId);
-        this._actId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
-            this._actId = 0; this._act = false; this._syncIsland(); return GLib.SOURCE_REMOVE;
+        this._actId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.round(secs * 1000), () => {
+            this._actId = 0; this._act = null; this._syncIsland(); return GLib.SOURCE_REMOVE;
         });
         this._syncIsland();
+    }
+
+    // Something that stays for as long as it is true (recording, microphone, a download, the next event).
+    setSticky(key, rank, icon, text) {
+        if (this._gone) return;
+        if (text) this._sticky.set(key, {rank, icon, text}); else this._sticky.delete(key);
+        this._syncIsland();
+    }
+
+    _current() {
+        if (this._act) return this._act;
+        let best = null;
+        for (const v of this._sticky.values()) if (!best || v.rank < best.rank) best = v;
+        return best;
+    }
+
+    _renderAct() {
+        const a = this._current();
+        this._iAct.visible = !!a;
+        if (!a) return;
+        if (typeof a.icon === 'string') this._iActIcon.icon_name = a.icon; else this._iActIcon.gicon = a.icon;
+        this._iActText.text = a.text;
+        this._iActBar.visible = a.level != null;
+        if (a.level != null) this._iActFill.set_width(Math.round(Math.max(0, Math.min(1, a.level)) * 44));
+    }
+
+    // Volume and brightness: the island shows them instead of the shell's on-screen display.
+    showOsd(icon, label, level, max) {
+        const frac = level / (max > 0 ? max : 1);
+        this.showActivity(icon ?? 'audio-volume-high-symbolic', `${label ? `${label} ` : ''}${Math.round(frac * 100)}%`, 1.6, frac);
     }
 
     notified(n) {
         if (!this._cfg.get_boolean('peek-notifications')) return;
         const who = n.source?.title ?? '';
-        this.showActivity('preferences-system-notifications-symbolic',
-            [who, n.title].filter(Boolean).join(': ').slice(0, 60), 4);
+        const call = /\b(incoming call|calling|missed call)\b/i.test(`${who} ${n.title} ${n.body ?? ''}`);
+        this.showActivity(call ? 'call-start-symbolic' : 'preferences-system-notifications-symbolic',
+            [who, n.title].filter(Boolean).join(': ').slice(0, 60), call ? 12 : 4);
     }
 
     setPower(p) {
@@ -542,9 +576,11 @@ class TimerButton extends PanelMenu.Button {
         const timer = this.s.mode !== 'idle';
         const media = this._m.has && this._cfg.get_boolean('show-media');
         this._iSep.visible = timer && media;
-        this._iAct.visible = !!this._act;
+        this._renderAct();
+        // While something else is going on, the track title steps aside; the controls stay.
+        this._iTitle.visible = !!this.s.showTitle && !!this._m.text && !this._current();
         const H = this._host;
-        if (timer || media || this._act) H.add_style_class_name('ft-live'); else H.remove_style_class_name('ft-live');
+        if (timer || media || this._current()) H.add_style_class_name('ft-live'); else H.remove_style_class_name('ft-live');
         if (this._cfg.get_boolean('solid-black')) H.remove_style_class_name('ft-plain'); else H.add_style_class_name('ft-plain');
         const w = this._cfg.get_int('title-width');
         this._iTitle.style = `max-width: ${this._host.has_style_class_name('ft-open') ? w + 110 : w}px;`;
@@ -777,12 +813,89 @@ export default class StintExtension extends Extension {
         const watch = src => this._srcIds.push([src, src.connect('notification-added', (_s, n) => this._timer?.notified(n))]);
         Main.messageTray.getSources().forEach(watch);
         this._trayId = Main.messageTray.connect('source-added', (_t, src) => watch(src));
+
+        this._hookOsd();
+        this._liveId = this._cfg.connect('changed', () => this._applyLive());
+        this._applyLive();
         this._modeId = Main.sessionMode.connect('updated', () => this._media?.refresh());
+    }
+
+    _applyLive() {
+        const c = this._cfg, t = this._timer;
+        if (!t || t._gone) return;
+        const want = (key, have, make, drop) => {
+            const on = c.get_boolean(key);
+            if (on && !have) return make();
+            if (!on && have) { drop(have); return null; }
+            return have;
+        };
+        this._dl = want('show-downloads', this._dl, () => new DownloadWatcher(list => {
+            const first = list[0];
+            t.setSticky('download', 30, 'folder-download-symbolic', first
+                ? `Downloading ${first.name.slice(0, 28)} · ${fmtSize(first.bytes)}${list.length > 1 ? ` +${list.length - 1}` : ''}` : null);
+        }, name => t.showActivity('emblem-ok-symbolic', `Downloaded · ${name.slice(0, 36)}`, 5)),
+        d => { d.destroy(); t.setSticky('download', 30, null, null); });
+
+        this._mic = want('show-privacy', this._mic, () => {
+            const rec = () => t.setSticky('rec', 0, 'media-record-symbolic',
+                Main.screenshotUI?.screencast_in_progress ? 'Recording screen' : null);
+            this._recId = Main.screenshotUI?.connect('notify::screencast-in-progress', rec);
+            rec();
+            return new MicWatcher(apps => t.setSticky('mic', 10, 'audio-input-microphone-symbolic',
+                apps.length ? `Microphone · ${String(apps[0]).slice(0, 28)}` : null));
+        }, m => {
+            m.destroy();
+            if (this._recId) { Main.screenshotUI?.disconnect(this._recId); this._recId = 0; }
+            t.setSticky('mic', 10, null, null); t.setSticky('rec', 0, null, null);
+        });
+
+        this._ev = want('show-next-event', this._ev, () => {
+            // Its own calendar source: the shell's one is tied to the calendar widget's date range.
+            this._evSrc ??= new Calendar.DBusEventSource();
+            return new EventWatcher(() => this._evSrc, ev => this._onEvent(ev), c.get_int('event-lead-minutes'));
+        }, e => { e.destroy(); t.setSticky('event', 40, null, null); });
+        this._ev?.setLead(c.get_int('event-lead-minutes'));
+    }
+
+    _onEvent(ev) {
+        const t = this._timer;
+        if (!t || t._gone) return;
+        if (!ev) { t.setSticky('event', 40, null, null); return; }
+        const when = ev.ongoing ? 'now' : ev.minutes >= 60 ? `in ${Math.floor(ev.minutes / 60)} h ${ev.minutes % 60} min` : `in ${ev.minutes} min`;
+        const text = `${ev.summary.slice(0, 30)} · ${when}`;
+        t.setSticky('event', 40, 'x-office-calendar-symbolic', text);
+        this._peeked ??= new Set();
+        if (ev.minutes <= 5 && !this._peeked.has(ev.id)) { this._peeked.add(ev.id); t.showActivity('x-office-calendar-symbolic', text, 8); }
+    }
+
+    // Volume and brightness go to the island; the shell's own display is the fallback (overview, lock screen).
+    _hookOsd() {
+        const m = Main.osdWindowManager, orig = {show: m.show, showAll: m.showAll};
+        const take = (icon, label, level, max) => {
+            const t = this._timer;
+            if (!this._cfg.get_boolean('osd-in-island') || !t || t._gone || Main.overview.visible || Main.sessionMode.isLocked)
+                return false;
+            t.showOsd(icon, label, level, max);
+            return true;
+        };
+        m.showAll = (icon, label, level, max) => take(icon, label, level, max) || orig.showAll.call(m, icon, label, level, max);
+        m.show = (icon, label, levels) => {
+            const first = Object.values(levels ?? {}).find(Boolean);
+            if (first && take(icon, label, first.level, first.maxLevel)) return;
+            orig.show.call(m, icon, label, levels);
+        };
+        this._osdHooked = true;
     }
 
     // 'unlock-dialog' is listed in metadata.json so the countdown and alarm still work on the lock screen.
     disable() {
         if (this._modeId) { Main.sessionMode.disconnect(this._modeId); this._modeId = 0; }
+        if (this._osdHooked) { delete Main.osdWindowManager.show; delete Main.osdWindowManager.showAll; this._osdHooked = false; }
+        if (this._liveId) { this._cfg.disconnect(this._liveId); this._liveId = 0; }
+        for (const k of ['_dl', '_mic', '_ev']) { this[k]?.destroy(); this[k] = null; }
+        try { this._evSrc?.destroy(); } catch (_e) { /* already gone */ }
+        this._evSrc = null;
+        if (this._recId) { Main.screenshotUI?.disconnect(this._recId); this._recId = 0; }
         if (this._trayId) { Main.messageTray.disconnect(this._trayId); this._trayId = 0; }
         for (const [src, id] of this._srcIds ?? []) try { src.disconnect(id); } catch (_e) { /* source gone */ }
         this._srcIds = [];

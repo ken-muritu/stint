@@ -34,3 +34,6 @@
 .ft-bar { width: 240px; height: 4px; border-radius: 2px; background-color: rgba(255,255,255,0.18); margin-top: 4px; }
 .ft-bar-fill { height: 4px; border-radius: 2px; background-color: #fff; }
 .ft-card { padding: 12px 14px; }
+.ft-obar { width: 44px; height: 4px; border-radius: 2px; background-color: rgba(255,255,255,0.22); }
+.ft-obar-fill { height: 4px; border-radius: 2px; background-color: #fff; }
+.ft-act-text { max-width: 300px; font-size: 0.9em; }
