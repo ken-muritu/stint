@@ -70,14 +70,17 @@ function round(icon, cb, extra = '') {
 
 const TimerButton = GObject.registerClass(
 class TimerButton extends PanelMenu.Button {
-    _init(onSettings, mediaCall) {
+    _init(onSettings, mediaCall, cfg, openPrefs) {
         super._init(0.5, 'Stint');
         this._onSettings = onSettings;
+        this._cfg = cfg;
+        this._openPrefs = openPrefs;
         this._mediaCall = mediaCall;
         this._m = {has: false, playing: false, title: '', artist: '', text: ''};
         this._xId = 0;
         this._load();
         this.add_style_class_name('ft-island');
+        this.connect('destroy', () => { this._gone = true; });   // also fires when the shell tears the panel down
 
         // Left click opens the card; middle click pauses or resumes without opening it.
         this._clickGesture.set_required_button(Clutter.BUTTON_PRIMARY);
@@ -109,7 +112,10 @@ class TimerButton extends PanelMenu.Button {
         this._iMedia = hbox({style_class: 'ft-imedia', visible: false}, [this._iNote, this._iTitle, this._iCtl]);
         this._iSep = new St.Widget({style_class: 'ft-sep', visible: false, y_align: Clutter.ActorAlign.CENTER});
         this.add_child(hbox({style_class: 'ft-panel'}, [this._ring, this._label, this._iSep, this._iMedia]));
-        this.connect('notify::hover', () => this._expandLater(this.hover, this.hover ? 180 : 500));
+        this.connect('notify::hover', () => {
+            if (this._cfg.get_boolean('expand-on-hover')) this._expandLater(this.hover, this.hover ? 180 : 500);
+        });
+        this._cfgId = this._cfg.connect('changed', () => this._applyCfg());
 
         this._big = new St.Label({style_class: 'ft-big', x_align: Clutter.ActorAlign.CENTER});
         this._sub = new St.Label({style_class: 'ft-sub', x_align: Clutter.ActorAlign.CENTER});
@@ -154,6 +160,7 @@ class TimerButton extends PanelMenu.Button {
         sw('Track name in panel', 'showTitle');
         settings.menu.addAction('Reset session count', () => { this.s.sessions = 0; this._changed(); });
         this.menu.addMenuItem(settings);
+        this.menu.addAction('Island, dock and desktop settings…', () => this._openPrefs());
         this._buildLinking();
 
         this._tick = 0;
@@ -384,30 +391,44 @@ class TimerButton extends PanelMenu.Button {
     _changed() { this._save(); this._refresh(); this._schedule(); }
 
     setMedia(m) {
-        if (this._gone || !this._iPlay.child) return;   // late player signal after the widgets were torn down
+        if (this._gone) return;   // late player signal after the widgets were torn down
         const was = this._m;
         this._m = m;
-        this._iMedia.visible = m.has;
+        const show = m.has && this._cfg.get_boolean('show-media');
+        this._iMedia.visible = show;
         this._iTitle.visible = !!this.s.showTitle && !!m.text;
         this._iTitle.text = m.text;
         const icon = m.playing ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         this._iPlay.child.icon_name = icon;
         this._npPlay.child.icon_name = icon;
-        this._np.visible = m.has;
+        this._np.visible = m.has;   // the card keeps its player even when the island hides it
         this._npTitle.text = m.title || m.text;
         this._npArtist.text = m.artist;
         this._npArtist.visible = !!m.artist;
         // A new track peeks open for a moment, like a live activity.
-        if (m.has && m.playing && m.text && m.text !== was.text) { this._expand(true); this._expandLater(false, 3500); }
-        if (!m.has) this._expand(false);
+        if (show && this._cfg.get_boolean('peek-on-track') && m.playing && m.text && m.text !== was.text) {
+            this._expand(true); this._expandLater(false, this._cfg.get_int('peek-seconds') * 1000);
+        }
+        if (!show) this._expand(false);
         this._syncIsland();
     }
 
     // The pill only shows its black capsule while it has something to say; idle it is just the ring.
     _syncIsland() {
         const timer = this.s.mode !== 'idle';
-        this._iSep.visible = timer && this._m.has;
-        if (timer || this._m.has) this.add_style_class_name('ft-live'); else this.remove_style_class_name('ft-live');
+        const media = this._m.has && this._cfg.get_boolean('show-media');
+        this._iSep.visible = timer && media;
+        if (timer || media) this.add_style_class_name('ft-live'); else this.remove_style_class_name('ft-live');
+        if (this._cfg.get_boolean('solid-black')) this.remove_style_class_name('ft-plain'); else this.add_style_class_name('ft-plain');
+        const w = this._cfg.get_int('title-width');
+        this._iTitle.style = `max-width: ${this.has_style_class_name('ft-open') ? w + 110 : w}px;`;
+    }
+
+    // A setting changed: redraw the island from the last known player state.
+    _applyCfg() {
+        if (this._gone) return;
+        this._expand(false);
+        this.setMedia(this._m);
     }
 
     _expandLater(on, delay) {
@@ -417,13 +438,16 @@ class TimerButton extends PanelMenu.Button {
 
     _expand(on) {
         if (!on && (this.hover || this.menu.isOpen)) return;
+        if (on && !this._cfg.get_boolean('show-media')) return;
         this._iCtl.remove_all_transitions();
         if (on && this._m.has) {
             this._iCtl.visible = true;
             this._iCtl.ease({opacity: 255, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
             this.add_style_class_name('ft-open');
+            this._syncIsland();
         } else {
             this.remove_style_class_name('ft-open');
+            this._syncIsland();
             this._iCtl.ease({opacity: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 onComplete: () => { this._iCtl.visible = false; }});
         }
@@ -452,6 +476,7 @@ class TimerButton extends PanelMenu.Button {
 
     destroy() {
         this._gone = true;
+        if (this._cfgId) { this._cfg.disconnect(this._cfgId); this._cfgId = 0; }
         if (this._xId) { GLib.source_remove(this._xId); this._xId = 0; }
         if (this._tick) { GLib.source_remove(this._tick); this._tick = 0; }
         if (this._networkId) { this._network.disconnect(this._networkId); this._networkId = 0; }
@@ -555,7 +580,9 @@ class MediaControls {
 
 export default class StintExtension extends Extension {
     enable() {
-        this._timer = new TimerButton(() => this._media?.refresh(), method => this._media?.call(method));
+        this._cfg = this.getSettings();
+        this._timer = new TimerButton(() => this._media?.refresh(), method => this._media?.call(method),
+            this._cfg, () => this.openPreferences());
         Main.panel.addToStatusArea(this.uuid, this._timer, 1, 'center');
         this._media = new MediaControls(info => this._timer?.setMedia(info));
         this._modeId = Main.sessionMode.connect('updated', () => this._media?.refresh());

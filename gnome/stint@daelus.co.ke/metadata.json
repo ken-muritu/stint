@@ -1,7 +1,7 @@
 {
   "uuid": "stint@daelus.co.ke",
   "name": "Stint",
-  "description": "Focus and break timer in the top panel, with media controls.",
+  "description": "Focus timer and now-playing in one dynamic island in the top panel, with settings for the island, dock and desktop.",
   "shell-version": [
     "50"
   ],
@@ -10,5 +10,6 @@
     "unlock-dialog"
   ],
   "url": "https://focus.daelus.co.ke",
-  "version-name": "1.1.1"
+  "version-name": "1.2.0",
+  "settings-schema": "org.gnome.shell.extensions.stint"
 }

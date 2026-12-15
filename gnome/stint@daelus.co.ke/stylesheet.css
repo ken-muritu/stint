@@ -28,3 +28,5 @@
 .ft-np { spacing: 4px; padding-top: 8px; }
 .ft-np-title { font-weight: bold; max-width: 240px; }
 .ft-pin { font-size: 1.5em; font-feature-settings: "tnum"; color: #ffffff; }
+.ft-island.ft-live.ft-plain, .ft-island.ft-live.ft-plain:hover, .ft-island.ft-live.ft-plain:focus, .ft-island.ft-live.ft-plain:active, .ft-island.ft-live.ft-plain:checked { background-color: transparent; color: inherit; }
+.ft-plain .ft-ibtn { color: inherit; }
