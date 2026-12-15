@@ -23,13 +23,25 @@ export class DownloadWatcher {
             GLib.build_filenamev([GLib.get_home_dir(), 'Downloads']);
         this._tracked = new Map();   // partial file name -> bytes
         this._id = 0;
+        this._attach();
+        // The folder may not exist yet (new account, or created later): look again until it does.
+        if (!this._mon)
+            this._retryId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 20, () => {
+                this._attach();
+                if (this._mon) { this._retryId = 0; this._scan(); return GLib.SOURCE_REMOVE; }
+                return GLib.SOURCE_CONTINUE;
+            });
+        this._scan();
+    }
+
+    _attach() {
+        if (!GLib.file_test(this._dir, GLib.FileTest.IS_DIR)) return;
         try {
             this._mon = Gio.File.new_for_path(this._dir).monitor_directory(Gio.FileMonitorFlags.NONE, null);
             this._monId = this._mon.connect('changed', (_m, file) => {
                 if (PARTIAL.test(file.get_basename())) this._scan();
             });
-        } catch (_e) { /* no downloads folder */ }
-        this._scan();
+        } catch (_e) { this._mon = null; }
     }
 
     _scan() {
@@ -55,6 +67,7 @@ export class DownloadWatcher {
 
     destroy() {
         this._dead = true;
+        if (this._retryId) GLib.source_remove(this._retryId);
         if (this._id) GLib.source_remove(this._id);
         if (this._mon) { if (this._monId) this._mon.disconnect(this._monId); this._mon.cancel(); }
     }
@@ -133,9 +146,11 @@ export class EventWatcher {
         }
         if (!src) { this._onNext(null); return; }
         try {
-            const end = new Date(now.getTime() + 24 * 3600e3);
-            src.requestRange(now, end);
-            events = src.getEvents(now, end);
+            // A fixed window (today and tomorrow): asking for a moving range makes the source reload each time.
+            const begin = new Date(now); begin.setHours(0, 0, 0, 0);
+            const end = new Date(begin.getTime() + 48 * 3600e3);
+            src.requestRange(begin, end);
+            events = src.getEvents(begin, end);
         } catch (_e) { /* calendar service not available */ }
         this._onNext(EventWatcher.pick(events, now, this._lead));
     }
