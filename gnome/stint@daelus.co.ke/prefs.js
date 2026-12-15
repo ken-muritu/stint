@@ -26,11 +26,20 @@ export default class StintPrefs extends ExtensionPreferences {
             settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
             group.add(row);
         };
+        const open = new Adw.ComboRow({title: 'Open the card on', subtitle: 'Calendar, timer, player and notifications.',
+            model: Gtk.StringList.new(['Click', 'Hover', 'Click or hover'])});
+        const modes = ['click', 'hover', 'both'];
+        open.selected = Math.max(0, modes.indexOf(own.get_string('open-on')));
+        open.connect('notify::selected', () => own.set_string('open-on', modes[open.selected]));
+        island.add(open);
         sw(island, own, 'show-media', 'Show what is playing');
         sw(island, own, 'expand-on-hover', 'Show controls on hover', 'Previous, play/pause and next slide in.');
         sw(island, own, 'peek-on-track', 'Open on a new track', 'A short peek, like a live activity.');
         spin(island, own, 'peek-seconds', 'Peek length (seconds)', 1, 15, 1);
         spin(island, own, 'title-width', 'Title width (px)', 60, 400, 10);
+        sw(island, own, 'show-battery', 'Battery', 'Shown in the card; peeks when charging starts or stops, and when low.');
+        sw(island, own, 'peek-notifications', 'Peek new notifications', 'Shows the sender and title in the island.');
+        sw(island, own, 'focus-dnd', 'Focus: silence banners during work', 'Turns notification banners off while a work block runs and back on after.');
         sw(island, own, 'solid-black', 'Black capsule', 'Turn off to use a plain panel button.');
         page.add(island);
         const timer = new Adw.PreferencesGroup({title: 'Timer',

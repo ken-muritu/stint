@@ -70,8 +70,15 @@ function round(icon, cb, extra = '') {
 
 const TimerButton = GObject.registerClass(
 class TimerButton extends PanelMenu.Button {
-    _init(onSettings, mediaCall, cfg, openPrefs) {
+    // `host` is the shell's date button. When present, Stint lives inside it so the clock, calendar,
+    // timer and player are one island; without it Stint falls back to its own panel button.
+    _init(onSettings, mediaCall, cfg, openPrefs, host = null) {
         super._init(0.5, 'Stint');
+        this._ownMenu = this.menu;
+        this._host = host ?? this;
+        this._hostIds = [];
+        if (host) this.menu = host.menu;
+        this._items0 = new Set(this.menu._getMenuItems());
         this._onSettings = onSettings;
         this._cfg = cfg;
         this._openPrefs = openPrefs;
@@ -79,15 +86,17 @@ class TimerButton extends PanelMenu.Button {
         this._m = {has: false, playing: false, title: '', artist: '', text: ''};
         this._xId = 0;
         this._load();
-        this.add_style_class_name('ft-island');
-        this.connect('destroy', () => { this._gone = true; });   // also fires when the shell tears the panel down
+        this._host.add_style_class_name('ft-island');
+        if (!host) this.connect('destroy', () => { this._gone = true; });   // standalone: also fires when the shell tears the panel down
+        if (host) this._hostIds.push([host, host.connect('destroy', () => { this._gone = true; this._hostGone = true; })]);
 
         // Left click opens the card; middle click pauses or resumes without opening it.
-        this._clickGesture.set_required_button(Clutter.BUTTON_PRIMARY);
+        if (!host) this._clickGesture.set_required_button(Clutter.BUTTON_PRIMARY);
         const middle = new Clutter.ClickGesture();
         middle.set_required_button(Clutter.BUTTON_MIDDLE);
         middle.connect('recognize', () => this.toggle());
-        this.add_action(middle);
+        this._middle = middle;
+        this._host.add_action(middle);
 
         this._ring = new St.DrawingArea({style_class: 'ft-ring', y_align: Clutter.ActorAlign.CENTER});
         this._ring.connect('repaint', area => this._drawRing(area));
@@ -111,10 +120,28 @@ class TimerButton extends PanelMenu.Button {
         this._iNote = new St.Icon({icon_name: 'audio-x-generic-symbolic', style_class: 'ft-icon ft-note'});
         this._iMedia = hbox({style_class: 'ft-imedia', visible: false}, [this._iNote, this._iTitle, this._iCtl]);
         this._iSep = new St.Widget({style_class: 'ft-sep', visible: false, y_align: Clutter.ActorAlign.CENTER});
-        this.add_child(hbox({style_class: 'ft-panel'}, [this._ring, this._label, this._iSep, this._iMedia]));
-        this.connect('notify::hover', () => {
-            if (this._cfg.get_boolean('expand-on-hover')) this._expandLater(this.hover, this.hover ? 180 : 500);
-        });
+        this._iAct = hbox({style_class: 'ft-imedia ft-act', visible: false},
+            [this._iActIcon = new St.Icon({icon_name: 'dialog-information-symbolic', style_class: 'ft-icon ft-note'}),
+                this._iActText = new St.Label({style_class: 'ft-media-title', y_align: Clutter.ActorAlign.CENTER})]);
+        this._pill = hbox({style_class: 'ft-panel'}, [this._ring, this._label, this._iSep, this._iMedia, this._iAct]);
+        if (host) {
+            const box = host.get_children().find(c => c.has_style_class_name?.('clock-display-box')) ?? host.get_first_child();
+            box.add_child(this._pill);
+        } else {
+            this.add_child(this._pill);
+        }
+        this._hostIds.push([this._host, this._host.connect('notify::hover', () => this._onHover())]);
+        if (host) {
+            this.menu.box.track_hover = true;
+            this._hostIds.push([this.menu.box, this.menu.box.connect('notify::hover', () => {
+                this._menuHover = this.menu.box.hover;
+                if (!this._menuHover) this._hoverLater(false, 600);
+            })]);
+            this._hostIds.push([this.menu, this.menu.connect('open-state-changed', (_m, open) => {
+                if (!open) this._hoverOpened = false;
+                this._pollPosition(open);
+            })]);
+        }
         this._cfgId = this._cfg.connect('changed', () => this._applyCfg());
 
         this._big = new St.Label({style_class: 'ft-big', x_align: Clutter.ActorAlign.CENTER});
@@ -133,7 +160,10 @@ class TimerButton extends PanelMenu.Button {
         this._npArtist = new St.Label({style_class: 'ft-sub', x_align: Clutter.ActorAlign.CENTER});
         const np = (icon, method) => round(icon, () => this._mediaCall?.(method));
         this._npPlay = np('media-playback-start-symbolic', 'PlayPause');
-        this._np = vbox({style_class: 'ft-np', visible: false}, [this._npTitle, this._npArtist,
+        this._barFill = new St.Widget({style_class: 'ft-bar-fill'});
+        this._bar = new St.Widget({style_class: 'ft-bar', visible: false}, );
+        this._bar.add_child(this._barFill);
+        this._np = vbox({style_class: 'ft-np', visible: false}, [this._npTitle, this._npArtist, this._bar,
             hbox({style_class: 'ft-row', x_align: Clutter.ActorAlign.CENTER},
                 [np('media-skip-backward-symbolic', 'Previous'), this._npPlay, np('media-skip-forward-symbolic', 'Next')])]);
 
@@ -143,8 +173,10 @@ class TimerButton extends PanelMenu.Button {
         const custom = hbox({style_class: 'ft-row'},
             [this._entry, chip('Work', () => this._startTyped('work')), chip('Break', () => this._startTyped('break'))]);
 
-        this.menu.box.add_child(vbox({style_class: 'ft-card'},
-            [this._big, this._sub, transport, this._adjust, this._presets, custom, this._np]));
+        this._batt = new St.Label({style_class: 'ft-sub', x_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._card = vbox({style_class: 'ft-card'},
+            [this._big, this._sub, transport, this._adjust, this._presets, custom, this._np, this._batt]);
+        this._placeCard();
         this._buildPresets();
 
         const settings = new PopupMenu.PopupSubMenuMenuItem('Settings');
@@ -370,6 +402,7 @@ class TimerButton extends PanelMenu.Button {
     _onTick() {
         const due = this.s.endAt;
         const event = Core.tick(this.s, Date.now());
+        if (event) this.showActivity('alarm-symbolic', event === 'break' ? 'Time for a break' : 'Back to work', 8);
         if (event === 'break') this._alert('Time for a break', `Session ${this.s.sessions} done. Rest ${this.s.breakMin} min.`);
         if (event === 'work') this._alert('Break over', this.s.autoWork ? 'Work has started.' : 'Press play when you are ready.');
         if (event) this._save(due);
@@ -389,6 +422,97 @@ class TimerButton extends PanelMenu.Button {
     }
 
     _changed() { this._save(); this._refresh(); this._schedule(); }
+
+    _placeCard() {
+        // Put the card as the first column of the calendar popover, beside the calendar and notifications.
+        let area = this._host._calendar ?? null;
+        while (area && area.name !== 'calendarArea') area = area.get_parent();
+        if (this._host !== this && area) area.insert_child_at_index(this._card, 0);
+        else this.menu.box.add_child(this._card);
+    }
+
+    _onHover() {
+        const h = this._host;
+        if (this._gone) return;
+        if (this._cfg.get_boolean('expand-on-hover')) this._expandLater(h.hover, h.hover ? 180 : 500);
+        if (h === this || this._cfg.get_string('open-on') === 'click') return;
+        this._hoverLater(h.hover, h.hover ? 350 : 600);
+    }
+
+    _hoverLater(open, delay) {
+        if (this._hId) GLib.source_remove(this._hId);
+        this._hId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._hId = 0;
+            if (this._gone) return GLib.SOURCE_REMOVE;
+            if (open) {
+                if (this._host.hover && !this.menu.isOpen) { this._hoverOpened = true; this.menu.open(true); }
+            } else if (this._hoverOpened && !this._host.hover && !this._menuHover) {
+                this._hoverOpened = false;
+                this.menu.close(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // One short message in the island, like a live activity. Newest wins.
+    showActivity(icon, text, secs = 4) {
+        if (this._gone) return;
+        this._iActIcon.icon_name = icon;
+        this._iActText.text = text;
+        this._act = true;
+        if (this._actId) GLib.source_remove(this._actId);
+        this._actId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
+            this._actId = 0; this._act = false; this._syncIsland(); return GLib.SOURCE_REMOVE;
+        });
+        this._syncIsland();
+    }
+
+    notified(n) {
+        if (!this._cfg.get_boolean('peek-notifications')) return;
+        const who = n.source?.title ?? '';
+        this.showActivity('preferences-system-notifications-symbolic',
+            [who, n.title].filter(Boolean).join(': ').slice(0, 60), 4);
+    }
+
+    setPower(p) {
+        if (this._gone) return;
+        const on = this._cfg.get_boolean('show-battery') && p.has;
+        this._batt.visible = on;
+        const label = p.state === 1 ? 'Charging' : p.state === 4 ? 'Fully charged' : 'On battery';
+        this._batt.text = `${label} · ${Math.round(p.pct)}%`;
+        const prev = this._power;
+        this._power = p;
+        if (!on || !prev) return;
+        if (prev.state !== p.state && (p.state === 1 || p.state === 2 || p.state === 4))
+            this.showActivity(p.state === 2 ? 'battery-level-50-symbolic' : 'battery-level-50-charging-symbolic', this._batt.text, 4);
+        else if (p.state === 2 && p.pct <= 15 && prev.pct > 15)
+            this.showActivity('battery-caution-symbolic', `Battery low · ${Math.round(p.pct)}%`, 8);
+    }
+
+    // The player has no position signal, so ask once a second, only while the card is open and playing.
+    _pollPosition(open) {
+        if (this._posId) { GLib.source_remove(this._posId); this._posId = 0; }
+        if (!open || this._gone) return;
+        const tick = () => this._queryPosition?.((pos, len) => {
+            if (this._gone || !len) { if (!this._gone) this._bar.visible = false; return; }
+            this._bar.visible = true;
+            this._barFill.set_width(Math.round(Math.min(1, pos / len) * (this._bar.width || 240)));
+        });
+        tick();
+        this._posId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => { tick(); return GLib.SOURCE_CONTINUE; });
+    }
+
+    // Focus: while a work block runs, silence banners (like a Mac Focus). Restored afterwards.
+    _applyFocus() {
+        const want = this._cfg.get_boolean('focus-dnd') && this.s.mode === 'work' && this.s.running;
+        if (want === !!this._focusOn) return;
+        try {
+            this._ns ??= new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+            if (want) { this._bannersBefore = this._ns.get_boolean('show-banners'); this._ns.set_boolean('show-banners', false); }
+            else this._ns.set_boolean('show-banners', this._bannersBefore ?? true);
+            this._focusOn = want;
+        } catch (e) { logError(e, 'stint focus'); }
+    }
 
     setMedia(m) {
         if (this._gone) return;   // late player signal after the widgets were torn down
@@ -418,10 +542,12 @@ class TimerButton extends PanelMenu.Button {
         const timer = this.s.mode !== 'idle';
         const media = this._m.has && this._cfg.get_boolean('show-media');
         this._iSep.visible = timer && media;
-        if (timer || media) this.add_style_class_name('ft-live'); else this.remove_style_class_name('ft-live');
-        if (this._cfg.get_boolean('solid-black')) this.remove_style_class_name('ft-plain'); else this.add_style_class_name('ft-plain');
+        this._iAct.visible = !!this._act;
+        const H = this._host;
+        if (timer || media || this._act) H.add_style_class_name('ft-live'); else H.remove_style_class_name('ft-live');
+        if (this._cfg.get_boolean('solid-black')) H.remove_style_class_name('ft-plain'); else H.add_style_class_name('ft-plain');
         const w = this._cfg.get_int('title-width');
-        this._iTitle.style = `max-width: ${this.has_style_class_name('ft-open') ? w + 110 : w}px;`;
+        this._iTitle.style = `max-width: ${this._host.has_style_class_name('ft-open') ? w + 110 : w}px;`;
     }
 
     // A setting changed: redraw the island from the last known player state.
@@ -437,16 +563,16 @@ class TimerButton extends PanelMenu.Button {
     }
 
     _expand(on) {
-        if (!on && (this.hover || this.menu.isOpen)) return;
+        if (!on && (this._host.hover || this.menu.isOpen)) return;
         if (on && !this._cfg.get_boolean('show-media')) return;
         this._iCtl.remove_all_transitions();
         if (on && this._m.has) {
             this._iCtl.visible = true;
             this._iCtl.ease({opacity: 255, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-            this.add_style_class_name('ft-open');
+            this._host.add_style_class_name('ft-open');
             this._syncIsland();
         } else {
-            this.remove_style_class_name('ft-open');
+            this._host.remove_style_class_name('ft-open');
             this._syncIsland();
             this._iCtl.ease({opacity: 0, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                 onComplete: () => { this._iCtl.visible = false; }});
@@ -472,10 +598,23 @@ class TimerButton extends PanelMenu.Button {
             b.opacity = idle ? 90 : 255;
         }
         this._syncIsland();
+        this._applyFocus();
     }
 
     destroy() {
         this._gone = true;
+        for (const id of ['_hId', '_actId', '_posId']) if (this[id]) { GLib.source_remove(this[id]); this[id] = 0; }
+        if (this._focusOn) { try { this._ns.set_boolean('show-banners', this._bannersBefore ?? true); } catch (_e) { /* gone */ } }
+        if (this._host !== this && !this._hostGone) {
+            for (const [obj, id] of this._hostIds) try { obj.disconnect(id); } catch (_e) { /* gone */ }
+            this._hostIds = [];
+            const H = this._host;
+            for (const c of ['ft-island', 'ft-live', 'ft-open', 'ft-plain']) H.remove_style_class_name(c);
+            try { H.remove_action(this._middle); } catch (_e) { /* gone */ }
+            this._pill?.destroy(); this._card?.destroy();
+            for (const it of this.menu._getMenuItems()) if (!this._items0.has(it)) it.destroy();
+            this.menu = this._ownMenu;
+        }
         if (this._cfgId) { this._cfg.disconnect(this._cfgId); this._cfgId = 0; }
         if (this._xId) { GLib.source_remove(this._xId); this._xId = 0; }
         if (this._tick) { GLib.source_remove(this._tick); this._tick = 0; }
@@ -565,6 +704,19 @@ class MediaControls {
 
     refresh() { this._update(); }
 
+    // cb(positionSeconds, lengthSeconds); length 0 when unknown.
+    queryPosition(cb) {
+        const proxy = this._active ? this._players.get(this._active) : null;
+        if (!proxy || this._status(this._active) === 'Stopped') { cb(0, 0); return; }
+        let len = 0;
+        try { len = (proxy.get_cached_property('Metadata')?.deepUnpack()['mpris:length']?.deepUnpack() ?? 0) / 1e6; } catch (_e) { /* none */ }
+        this._bus.call(this._active, '/org/mpris/MediaPlayer2', 'org.freedesktop.DBus.Properties', 'Get',
+            new GLib.Variant('(ss)', ['org.mpris.MediaPlayer2.Player', 'Position']), null, Gio.DBusCallFlags.NONE, 500, this._cancel,
+            (c, res) => {
+                try { cb(c.call_finish(res).deepUnpack()[0].deepUnpack() / 1e6, len); } catch (_e) { cb(0, 0); }
+            });
+    }
+
     call(method) {
         const proxy = this._active ? this._players.get(this._active) : null;
         if (!proxy) return;
@@ -578,19 +730,64 @@ class MediaControls {
     }
 }
 
+// Battery state from UPower's display device.
+class Power {
+    constructor(onChange) {
+        this._onChange = onChange;
+        this._cancel = new Gio.Cancellable();
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null, 'org.freedesktop.UPower',
+            '/org/freedesktop/UPower/devices/DisplayDevice', 'org.freedesktop.UPower.Device', this._cancel, (_s, res) => {
+                try {
+                    this._proxy = Gio.DBusProxy.new_for_bus_finish(res);
+                    this._id = this._proxy.connect('g-properties-changed', () => this._emit());
+                    this._emit();
+                } catch (_e) { /* no UPower: no battery row */ }
+            });
+    }
+
+    _emit() {
+        const p = this._proxy;
+        if (!p || this._cancel.is_cancelled()) return;
+        const has = !!p.get_cached_property('IsPresent')?.deepUnpack();
+        this._onChange({has, pct: p.get_cached_property('Percentage')?.deepUnpack() ?? 0,
+            state: p.get_cached_property('State')?.deepUnpack() ?? 0});
+    }
+
+    destroy() {
+        this._cancel.cancel();
+        if (this._proxy && this._id) this._proxy.disconnect(this._id);
+        this._proxy = null;
+    }
+}
+
 export default class StintExtension extends Extension {
     enable() {
         this._cfg = this.getSettings();
+        const host = Main.panel.statusArea.dateMenu ?? null;
         this._timer = new TimerButton(() => this._media?.refresh(), method => this._media?.call(method),
-            this._cfg, () => this.openPreferences());
-        Main.panel.addToStatusArea(this.uuid, this._timer, 1, 'center');
+            this._cfg, () => this.openPreferences(), host);
+        if (!host) Main.panel.addToStatusArea(this.uuid, this._timer, 1, 'center');
         this._media = new MediaControls(info => this._timer?.setMedia(info));
+        this._timer._queryPosition = cb => this._media?.queryPosition(cb);
+        this._power = new Power(info => this._timer?.setPower(info));
+        this._cfgPowerId = this._cfg.connect('changed::show-battery', () => this._power?._emit());
+
+        // Notification peek: follow every source's new notifications.
+        this._srcIds = [];
+        const watch = src => this._srcIds.push([src, src.connect('notification-added', (_s, n) => this._timer?.notified(n))]);
+        Main.messageTray.getSources().forEach(watch);
+        this._trayId = Main.messageTray.connect('source-added', (_t, src) => watch(src));
         this._modeId = Main.sessionMode.connect('updated', () => this._media?.refresh());
     }
 
     // 'unlock-dialog' is listed in metadata.json so the countdown and alarm still work on the lock screen.
     disable() {
         if (this._modeId) { Main.sessionMode.disconnect(this._modeId); this._modeId = 0; }
+        if (this._trayId) { Main.messageTray.disconnect(this._trayId); this._trayId = 0; }
+        for (const [src, id] of this._srcIds ?? []) try { src.disconnect(id); } catch (_e) { /* source gone */ }
+        this._srcIds = [];
+        if (this._cfgPowerId) { this._cfg.disconnect(this._cfgPowerId); this._cfgPowerId = 0; }
+        this._power?.destroy(); this._power = null;
         this._media?.destroy(); this._media = null;
         this._timer?.destroy(); this._timer = null;
     }

@@ -13,5 +13,13 @@
       <summary>Track title width when closed, in pixels</summary></key>
     <key name="solid-black" type="b"><default>true</default>
       <summary>Draw the island as a black capsule instead of a plain panel button</summary></key>
+    <key name="open-on" type="s"><choices><choice value="click"/><choice value="hover"/><choice value="both"/></choices>
+      <default>'both'</default><summary>How the island opens its card</summary></key>
+    <key name="show-battery" type="b"><default>true</default>
+      <summary>Show battery in the card and peek when charging starts or stops</summary></key>
+    <key name="peek-notifications" type="b"><default>false</default>
+      <summary>Peek new notifications in the island</summary></key>
+    <key name="focus-dnd" type="b"><default>false</default>
+      <summary>Silence notification banners while a work block runs</summary></key>
   </schema>
 </schemalist>
