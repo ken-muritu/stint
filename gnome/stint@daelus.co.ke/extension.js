@@ -16,6 +16,7 @@ import {Lan} from './lan.js';
 import {Air} from './air.js';
 
 const stateFile = name => GLib.build_filenamev([GLib.get_user_state_dir(), name]);
+GLib.mkdir_with_parents(GLib.path_get_dirname(stateFile('x')), 0o700);      // a new account may not have it yet
 const STATE_FILE = stateFile('stint.json');
 const OLD_STATE_FILE = stateFile('focus-timer.json');
 const LINK_FILE = stateFile('stint-link.json');

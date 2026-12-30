@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
         nearby = box(true); card.addView(nearby, at(-1, -2, 0, 0));
         pin = text("", 40, WHITE, false); pin.setFontFeatureSettings("tnum"); pin.setLetterSpacing(.12f); card.addView(pin, at(-2, -2, 0, dp(12)));
         pairRow = box(false); yes = button("They match", BLUE, () -> e.lan.confirm()); pairRow.addView(button("Cancel", SOFT, () -> e.lan.cancel()), at(0, dp(48), 1, 0)); LinearLayout.LayoutParams yp = at(0, dp(48), 1, 0); yp.leftMargin = dp(8); pairRow.addView(yes, yp); card.addView(pairRow, at(-1, -2, 0, dp(12)));
-        followBox = box(true); toggle(followBox, "Follow in the background", () -> e.follow, v -> { e.follow = v; e.options(); }); card.addView(followBox, at(-1, -2, 0, dp(4)));
+        followBox = box(true); toggle(followBox, "Follow in the background", () -> e.follow, v -> { e.follow = v; e.options(); checkWarning(); }); card.addView(followBox, at(-1, -2, 0, dp(4)));
         linkButton = button("Unlink this phone", SOFT, this::unlink); card.addView(linkButton, at(-1, dp(48), 0, dp(4)));
         page.addView(card, at(-1, -2, 0, dp(12)));
 
@@ -167,7 +167,7 @@ public final class MainActivity extends Activity {
         EditText f = new EditText(this); f.setHint(hint); f.setInputType(type); f.setSingleLine(); f.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); f.setTextColor(WHITE); f.setHintTextColor(DIM); f.setTextSize(16);
         f.setBackground(round(SOFT, dp(12))); f.setPadding(dp(14), 0, dp(14), 0); return f;
     }
-    private void unlink() { if (e.link.code != null) { e.link.stop(); e.saveLink(); } e.lan.unlink(); e.update(); }
+    private void unlink() { if (e.link.code != null) { e.link.stop(); e.saveLink(); } e.lan.unlink(); e.update(); checkWarning(); }
 
     // ---- through a server of your own
     private boolean useServer() {
@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
         if (!a.equals(e.link.server)) { if (e.link.code != null) e.link.stop(); e.link.server = a; e.saveLink(); }
         return true;
     }
-    private void joinServer(String code) { if (e.lan.key != null) e.lan.unlink(); e.link.join(code); e.saveLink(); e.update(); }
+    private void joinServer(String code) { if (e.lan.key != null) e.lan.unlink(); e.link.join(code); e.saveLink(); e.update(); checkWarning(); }
     private void offer() {
         if (!useServer()) return;
         String code = e.link.code != null ? e.link.code : Link.newCode();
@@ -205,18 +205,23 @@ public final class MainActivity extends Activity {
     }
 
     // ---- things Android may be blocking
-    private String warning() {
+    private String warning;
+    /** Asked away from the screen's thread: on a busy phone Android can take seconds to answer. */
+    private void checkWarning() {
+        new Thread(() -> { String w = findWarning(); runOnUiThread(() -> { if (!java.util.Objects.equals(w, warning)) { warning = w; draw(); } }); }).start();
+    }
+    private String findWarning() {
         if (e.muted()) return "Notifications are off, so Stint cannot ring";
         if (e.linked() && e.follow && !getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) return "Let Stint keep up while the phone sleeps";
         return null;
     }
     private void fixWarning() {
         android.net.Uri me = android.net.Uri.parse("package:" + getPackageName());
-        android.content.Intent i = e.muted() ? new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+        android.content.Intent i = warning != null && warning.startsWith("Notifications") ? new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
             : new android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me);
         try { startActivity(i); } catch (android.content.ActivityNotFoundException x) { startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me)); }
     }
-    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { draw(); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { checkWarning(); }
 
     private void drawLink() {
         Lan.Pair p = e.lan.pair; boolean lan = e.lan.key != null, srv = e.link.code != null, linked = lan || srv, busy = p != null && !p.phase.equals("done");
@@ -235,7 +240,7 @@ public final class MainActivity extends Activity {
         pairRow.setVisibility(busy ? View.VISIBLE : View.GONE); yes.setVisibility(busy && p.phase.equals("check") && !p.mine ? View.VISIBLE : View.GONE);
         followBox.setVisibility(linked && !busy ? View.VISIBLE : View.GONE); linkButton.setVisibility(linked && !busy ? View.VISIBLE : View.GONE);
         serverCard.setVisibility(serverOpen ? View.VISIBLE : View.GONE); serverPin.setVisibility(serverPin.length() > 0 ? View.VISIBLE : View.GONE); serverNote.setVisibility(serverNote.length() > 0 ? View.VISIBLE : View.GONE);
-        String w = warning(); warn.setVisibility(w != null ? View.VISIBLE : View.GONE); warn.setText(w);
+        warn.setVisibility(warning != null ? View.VISIBLE : View.GONE); warn.setText(warning);
     }
     private void draw() {
         long now = System.currentTimeMillis(); Core s = e.s; boolean idle = s.idle();
@@ -249,6 +254,6 @@ public final class MainActivity extends Activity {
         int n = s.today(now); done.setText((n == 0 ? "None" : n) + " done today · Stint " + BuildConfig.VERSION_NAME);
         update.setVisibility(Updater.ready != null ? View.VISIBLE : View.GONE); update.setText("Update to Stint " + Updater.ready);
     }
-    @Override protected void onStart() { super.onStart(); e.visible(this::draw); e.update(); draw(); Updater.check(this, this::draw); }
+    @Override protected void onStart() { super.onStart(); e.visible(this::draw); e.update(); draw(); checkWarning(); Updater.check(this, this::draw); }
     @Override protected void onStop() { super.onStop(); e.visible(null); }
 }

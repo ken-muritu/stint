@@ -17,5 +17,6 @@ public final class Signals extends BroadcastReceiver {
             case Intent.ACTION_TIME_CHANGED: e.clockSet(); break;
             default: Updater.plan(c); e.update();
         }
+        PendingResult r = goAsync(); e.sys.post(r::finish);      // Android keeps Stint awake until the alarm is set
     }
 }
