@@ -12,7 +12,7 @@ public final class TimerService extends Service {
     @Override public int onStartCommand(Intent i, int f, int id) {
         Engine e = Engine.get(this);
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, e.running(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, e.running());
-        if (e.s.idle()) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
+        if (e.s.idle() && !(e.follow && e.linked())) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }
         else if (i == null) e.update();             // brought back by Android
         return START_STICKY;
     }

@@ -8,8 +8,8 @@ mkdir -p "$O"/{gen/tech/daelus/stint,cls,tst,dex}; libs=$(ls "$KIT"/lib/*.jar | 
 echo "package tech.daelus.stint; final class BuildConfig { static final String VERSION_NAME = \"$V\"; }" > "$O/gen/tech/daelus/stint/BuildConfig.java"
 "$B/aapt2" compile --dir $S/res -o "$O/res.zip"
 "$B/aapt2" link -o "$O/a.apk" -I "$KIT/android.jar" --manifest $S/AndroidManifest.xml --java "$O/gen" --min-sdk-version 26 --target-sdk-version 35 --version-code $((a * 10000 + b * 100 + c)) --version-name "$V" "$O/res.zip"
-"$J/javac" -nowarn -source 11 -target 11 -Xlint:-options -cp "$KIT/android.jar:$libs" -d "$O/cls" $(find $S/java "$O/gen" -name '*.java') 2>&1 | grep -v '^Note' || true
-"$J/javac" -cp "$tests" -d "$O/tst" $S/java/tech/daelus/stint/Core.java app/src/test/java/tech/daelus/stint/*.java; "$J/java" -cp "$O/tst:$tests" org.junit.runner.JUnitCore tech.daelus.stint.CoreTest | grep -E 'OK|Fail|Assert'
+"$J/javac" -nowarn -source 11 -target 11 -Xlint:-options -cp "$KIT/android.jar:$libs" -d "$O/cls" $(find $S/java "$O/gen" -name '*.java')
+"$J/javac" -cp "$tests" -d "$O/tst" $S/java/tech/daelus/stint/Core.java $S/java/tech/daelus/stint/Lan.java app/src/test/java/tech/daelus/stint/*.java; "$J/java" -cp "$O/tst:$tests" org.junit.runner.JUnitCore tech.daelus.stint.CoreTest | grep -E 'OK|Fail|Assert'
 printf '%s\n' '-keep class tech.daelus.stint.MainActivity,tech.daelus.stint.TimerService,tech.daelus.stint.Signals,tech.daelus.stint.UpdateJob { <init>(); }' '-dontwarn **' '-dontobfuscate' > "$O/rules"
 "$J/jar" cf "$O/app.jar" -C "$O/cls" .
 "$J/java" -Xmx1g -cp "$B/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 --lib "$KIT/android.jar" --pg-conf "$O/rules" --output "$O/dex" "$O/app.jar" "$KIT"/lib/*.jar 2>&1 | grep -iE '^error' || true

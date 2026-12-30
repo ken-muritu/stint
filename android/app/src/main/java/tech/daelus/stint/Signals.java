@@ -14,6 +14,7 @@ public final class Signals extends BroadcastReceiver {
             case "skip": e.act(() -> e.s.skip(now)); break;
             case "stop": e.act(e.s::stop); break;
             case "install": Updater.answer(c, i); break;
+            case Intent.ACTION_TIME_CHANGED: e.clockSet(); break;
             default: Updater.plan(c); e.update();
         }
     }
