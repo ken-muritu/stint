@@ -121,6 +121,7 @@ class Link:
         self.state, self.applied, self.redraw, self.post, self.later, self.path = state, applied, changed, post, later, path
         self.code, self.pending, self.status, self.server = None, None, '', None
         self.sock, self.offset, self.at, self.ready, self.seen, self.tries, self.turn = None, 0, 0, False, None, 0, 0
+        self.last = 0
         try:
             d = json.load(open(path))
             self.server = address(d.get('server'))
@@ -155,7 +156,9 @@ class Link:
 
     def changed(self, at=None):
         if self.code and shared(self.state, 0) != self.seen:
-            self.seen, self.pending = shared(self.state, 0), at or now()
+            # It builds on the state before it, so it is always the later one, even within one millisecond or with clocks slightly apart.
+            self.last = max(at or now(), self.last + 1, self.at - self.offset + 1)
+            self.seen, self.pending = shared(self.state, 0), self.last
             self.keep()
             self._flush()
 

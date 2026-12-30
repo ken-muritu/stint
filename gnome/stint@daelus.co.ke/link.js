@@ -54,7 +54,9 @@ export class Link {
         const now = JSON.stringify(toShared(this._state(), 0));
         if (now === this._seen) return;
         this._seen = now;
-        this._setPending(at);
+        // It builds on the state before it, so it is always the later one, even within one millisecond or with clocks slightly apart.
+        this._last = Math.max(at, (this._last ?? 0) + 1, (this._at ?? 0) - this._offset + 1);
+        this._setPending(this._last);
         this._flush();
     }
 

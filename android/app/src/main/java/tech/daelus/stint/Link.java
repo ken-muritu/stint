@@ -41,11 +41,15 @@ final class Link {
     void start(String c) { stop(); code = c; seen = e.s.shared(0).toString(); connect(); }
     void join(String c) { setPending(-1); start(c); }
     void stop() { code = null; drop(); main.removeCallbacks(connect); status = ""; }
+    private long last;
     void changed(long when) {
         if (code == null) return;
         String now = e.s.shared(0).toString();
         if (now.equals(seen)) return;
-        seen = now; setPending(when); flush();
+        seen = now;
+        // It builds on the state before it, so it is always the later one, even within one millisecond or with clocks slightly apart.
+        last = Math.max(when, Math.max(last + 1, at - offset + 1));
+        setPending(last); flush();
     }
     void wake() { if (code == null) return; if (ready) ping(); else { main.removeCallbacks(connect); drop(); connect(); } }
     private void setPending(long v) { pending = v; e.saveLink(); }
