@@ -23,9 +23,8 @@ for leads in ('python', 'js'):
     lan.ask(next(iter(lan.near))) if leads == 'python' else tell('ask')
     run(lambda: lan.pair and lan.pair.phase == 'check' and (js.get('pair') or {}).get('phase') == 'check', 'numbers'); assert lan.pair.digits == js['pair']['digits']
     lan.confirm(); tell('yes'); run(lambda: lan.key and js['key'] == lan.key, 'linked')
-    if leads == 'python': run(lambda: js['running'], 'timer crosses')
-    else: run(lambda: s['mode'] == js['mode'], 'the asking side leads'); tell('toggle') if js['mode'] == 'idle' else None
-    run(lambda: s['running'] and js['running'], 'both run'); tell('yes'); run(lambda: abs(js['left'] - t.left(s, lan.now())) < 700, 'same time')
+    run(lambda: js['running'], 'the running timer crosses, whoever asked')
+    run(lambda: s['running'] and js['running'], 'both run'); run(lambda: abs(js['left'] - t.left(s, lan.now())) < 700, 'same time')
     tell('toggle'); run(lambda: not s['running'], 'js pauses python'); t.toggle(s, lan.now()); lan.changed(); run(lambda: js['running'], 'python resumes js')
     peer.kill(); air.close()
 print('lan: both sides agree')

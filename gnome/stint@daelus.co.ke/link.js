@@ -1,17 +1,22 @@
-// Keeps linked devices on one timer. Shared by the web app and the GNOME extension.
+// Linking through a server of your own (sync/), for devices that are apart. Shared by the web, Windows and GNOME versions.
+// Stint has no server of its own: devices on the same Wi-Fi link directly, with lan.js.
 // The newest action wins; an action made offline is sent when the connection returns.
 import {toShared, adopt} from './core.js';
 
-export const RELAY = 'wss://stint-sync.muritu.top';
 export const SITE = 'https://focus.daelus.co.ke';
 export const newCode = () => Array.from({length: 32}, () => Math.floor(Math.random() * 16).toString(16)).join('');
 export const parseCode = text => String(text).toLowerCase().match(/(?:^|link=)([a-f0-9]{32})\s*$/)?.[1] ?? null;
-export const linkFor = code => `${SITE}/#link=${code}`;
+export const linkFor = (code, server) => `${SITE}/#server=${server.replace('wss://', '')}&link=${code}`;
+// An address as typed, made into wss://host, or null.
+export const serverAddress = text => {
+    const host = String(text ?? '').trim().toLowerCase().match(/^(?:(?:https|wss):\/\/)?([a-z0-9.-]+\.[a-z]{2,}(?::\d+)?)\/?$/)?.[1];
+    return host ? `wss://${host}` : null;
+};
 
 export class Link {
     // open(url, {open, message, close}) returns {send(text), close()}.
     // state() is the live timer object; applied() runs after a remote change; status(text) reports.
-    constructor({open, state, applied, status, pendingAt = null, savePending, relay = RELAY}) {
+    constructor({open, state, applied, status, pendingAt = null, savePending, relay = ''}) {
         Object.assign(this, {_open: open, _state: state, _applied: applied, _status: status,
             _pending: pendingAt, _savePending: savePending, _relay: relay});
         this._socket = null;
@@ -29,7 +34,8 @@ export class Link {
     }
 
     // Link to a room. Nothing done before this moment may override what the room holds.
-    join(code) {
+    join(code, relay = this._relay) {
+        this._relay = relay;
         this._setPending(null);
         this.start(code);
     }
@@ -170,14 +176,14 @@ export function ask(open, message, relay, every = 6000, giveUp = 48000) {
 }
 
 // Returns {pin, ttl} to read out to the other device.
-export async function offerPin(open, code, relay = RELAY) {
+export async function offerPin(open, code, relay) {
     const answer = await ask(open, {type: 'offer', code}, relay);
     if (answer.type !== 'pin') throw new Error(answer.type);
     return answer;
 }
 
 // Returns the link code, or null when the digits are wrong or expired.
-export async function claimPin(open, pin, relay = RELAY) {
+export async function claimPin(open, pin, relay) {
     const answer = await ask(open, {type: 'claim', pin}, relay);
     if (answer.type === 'code') return parseCode(answer.code);
     if (answer.type === 'nope') return null;

@@ -147,7 +147,7 @@ export class Lan {
     // ---- pairing
     _begin(peer, at, name, role) {
         const secret = BigInt('0x' + this._random(32));
-        this.pair = {phase: 'ask', role, peer, at, name: clean(name), mine: false, theirs: false, secret, p: power(2n, secret), r: this._random(16), until: this._now() + 90000, say: null};
+        this.pair = {phase: 'ask', role, peer, at, name: clean(name), mine: false, theirs: false, has: !!this.key, on: this._state().mode !== 'idle', secret, p: power(2n, secret), r: this._random(16), until: this._now() + 90000, say: null};
         return this.pair;
     }
     ask(id) {
@@ -169,7 +169,8 @@ export class Lan {
         const a = p.role === 'A' ? [p.p, m.p, p.r, m.r] : [m.p, p.p, m.r, p.r];
         p.s = sha256([power(n, p.secret), ...a].join(''));
         p.digits = String(parseInt(sha256('show' + p.s).slice(0, 12), 16) % 10000).padStart(4, '0');
-        p.gives = p.role === 'A' ? !!this.key || !m.has : !!this.key && !m.has;
+        // The linked one hands over the key; when neither is, the one with a timer going, so that a link never loses it.
+        p.gives = p.role === 'A' ? p.has || !m.has && (p.on || !m.on) : !m.has && (p.has || p.on && !m.on);
         p.phase = 'check';
         return true;
     }
@@ -190,6 +191,7 @@ export class Lan {
         p.phase = 'done';
         p.until = this._now() + 8000;           // keep saying yes for a while: the other side may have missed it
         if (!p.gives) { this.key = xor(p.k, hmac(p.s, 'wrap').slice(0, 32)); this.n = 0; this.u = ''; this.known = []; this.live.clear(); }
+        this.near.delete(p.peer);
         this.known = [{id: p.peer, name: p.name, at: p.at}, ...this.known.filter(x => x.id !== p.peer)].slice(0, 8);
         this._store();
         this._burst();
@@ -204,6 +206,7 @@ export class Lan {
         if (m.t === 'doc') return this._heard(m, from);
         const p = this.pair, ours = p && p.peer === m.i;
         if (m.t === 'here' && this.looking) {
+            if (this.key && this.known.some(x => x.id === m.i)) return;
             const old = this.near.get(m.i);
             if (this.near.size < 20 || old) this.near.set(m.i, {name: clean(m.name), at: from, seen: this._now()});
             if (!old) { this._here(); this._changed(); }
@@ -212,15 +215,14 @@ export class Lan {
             if (p && !(ours && p.role === 'A' && p.phase === 'ask' && m.i < this.id)) return;
             const q = this._begin(m.i, from, m.name, 'B');
             q.c = m.c;
-            q.say = () => this._packet({t: 'key', to: q.peer, p: q.p, r: q.r, has: !!this.key}, q.at);
+            q.say = () => this._packet({t: 'key', to: q.peer, p: q.p, r: q.r, has: q.has, on: q.on}, q.at);
             q.say();
             this._changed();
         } else if (!ours) {
             return;
         } else if (m.t === 'key' && p.role === 'A' && p.phase === 'ask' && isHex(m.p, 512) && isHex(m.r, 32)) {
             if (!this._agree(p, m)) return;
-            const had = !!this.key;
-            p.say = () => this._packet({t: 'open', to: p.peer, p: p.p, r: p.r, has: had}, p.at);
+            p.say = () => this._packet({t: 'open', to: p.peer, p: p.p, r: p.r, has: p.has, on: p.on}, p.at);
             p.say();
             this._changed();
         } else if (m.t === 'open' && p.role === 'B' && p.phase === 'ask' && isHex(m.p, 512) && isHex(m.r, 32)) {

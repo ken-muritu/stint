@@ -61,6 +61,16 @@ test('three devices link and follow each other on a bad network with wrong clock
     assert.deepEqual(a.lan.peers().map(p => p.near), [true, true]);
 });
 
+test('linking never loses a running timer, whoever asks', () => {
+    for (const [first, second] of [[0, 1], [1, 0]]) {
+        const net = network(0.2), d = [net.device('A'), net.device('B')];
+        d[1].do(C.toggle);
+        net.link(d[first], d[second]);
+        assert.ok(d[0].s.running && d[1].s.running); assert.ok(together(net, ...d));
+        assert.equal(d[0].lan.near.size, 0);
+    }
+});
+
 test('offline changes arrive later and a restart keeps the link', () => {
     const net = network(0.2), a = net.device('A'), b = net.device('B');
     net.link(a, b);

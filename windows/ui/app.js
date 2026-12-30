@@ -1,6 +1,7 @@
-// The Windows bar and card. Timing and linking are the web app's own core.js and link.js.
+// The Windows panel. Timing and linking are the shared core.js, lan.js and link.js; Stint.cs draws the taskbar button.
 import * as C from './core.js';
-import {Link, newCode, parseCode, offerPin, claimPin} from './link.js';
+import {Link, newCode, parseCode, serverAddress, offerPin, claimPin} from './link.js';
+import {Lan} from './lan.js';
 
 const KEY = 'stint', LINK_KEY = 'stint-link';
 const $ = id => document.getElementById(id);
@@ -48,18 +49,15 @@ function render() {
     $('time').classList.toggle('long', time.length > 5);
     for (const b of document.querySelectorAll('.presets button')) b.classList.toggle('on', +b.dataset.min === s[`${b.parentNode.dataset.mode}Min`]);
     document.body.classList.toggle('idle', idle);
-    $('pilltime').hidden = idle;
-    $('pilltime').textContent = time;
-    for (const id of ['ring', 'arc']) $(id).style.strokeDashoffset = idle || !s.totalMs ? 0 : Math.min(1, ms / s.totalMs) - 1;
-    $('devstate').textContent = memo.code ? linkStatus.toLowerCase() : '';
+    const share = idle || !s.totalMs ? 1 : Math.min(1, ms / s.totalMs);
+    $('arc').style.strokeDashoffset = share - 1;
     document.body.classList.toggle('break', s.mode === 'break');
     document.body.classList.toggle('paused', !idle && !s.running);
     $('playIcon').setAttribute('d', s.running ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
     $('play').setAttribute('aria-label', s.running ? 'Pause' : idle ? 'Start' : 'Resume');
     for (const b of document.querySelectorAll('#restart,#skip,#stop')) b.disabled = idle;
-    const next = idle ? 'Stint: ready' : `Stint: ${name} ${time}`;
-    if (next !== tip) { tip = next; send('tip', tip); }
-    fit();
+    const next = ['face', time, share.toFixed(3), s.mode, s.running || idle ? '0' : '1', idle ? 'Stint, ready' : `Stint, ${name.toLowerCase()} ${time}`].join('\t');
+    if (next !== tip) { tip = next; send(next); }
 }
 
 function update() {
@@ -71,6 +69,7 @@ function update() {
     if (event) {
         save();
         link.changed(due);
+        lan.changed(due);
         setTimeout(bookChime, 1500);   // let the chime that is sounding finish
     }
     render();
@@ -82,6 +81,7 @@ function act(change) {
     change(Date.now());
     save();
     link.changed();
+    lan.changed();
     bookChime();
     update();
 }
@@ -118,7 +118,7 @@ $('restart').onclick = () => act(now => C.restart(s, now));
 $('skip').onclick = () => act(now => C.skip(s, now));
 $('stop').onclick = () => act(() => C.clear(s));
 for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => act(now => C.nudge(s, +b.dataset.add, now));
-for (const box of document.querySelectorAll('[data-set]')) box.onchange = () => { act(() => { s[box.dataset.set] = box.checked; }); renderMedia(); };
+for (const box of document.querySelectorAll('[data-set]')) box.onchange = () => { act(() => { s[box.dataset.set] = box.checked; }); };
 $('autostart').onchange = () => send('autostart', $('autostart').checked ? '1' : '0');
 $('custom').onsubmit = e => {
     e.preventDefault();
@@ -130,47 +130,18 @@ $('custom').onsubmit = e => {
     buildPresets();
 };
 
-// Open and close the card, and tell the window how big to be.
-let open = false, size = '';
+// Tell the window how big the panel is.
+let size = '';
 function fit() {
     const box = $('root').getBoundingClientRect();
-    const next = [Math.ceil(box.width), Math.ceil(box.height), open ? '1' : '0'].join('\t');
+    const next = [Math.ceil(box.width), Math.ceil(box.height)].join('\t');
     if (next !== size) { size = next; send('size', next); }
-}
-function setOpen(value) {
-    open = value;
-    document.documentElement.style.setProperty('--fit', `${screen.availHeight - 20}px`);
-    $('card').hidden = !open;
-    $('root').classList.toggle('open', open);
-    render();
 }
 new ResizeObserver(fit).observe($('root'));
 
-// The pill: click opens, drag moves, middle-click starts or pauses, scroll adds or removes a minute.
-let press = null;
-$('face').onpointerdown = e => {
-    if (e.button !== 0) return;
-    press = {x: e.screenX, y: e.screenY};
-    send('press', Math.round(e.clientX * devicePixelRatio), Math.round(e.clientY * devicePixelRatio));
-    $('face').setPointerCapture(e.pointerId);   // a quick flick can leave the button before it moves 4 px
-};
-$('face').onpointermove = e => {
-    if (press && e.buttons === 1 && Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) { press = null; send('drag'); }
-};
-$('face').onclick = e => { if (press || e.detail === 0) setOpen(!open); press = null; };
-$('face').onmousedown = e => { if (e.button === 1) e.preventDefault(); };
-$('face').onauxclick = e => { if (e.button === 1) act(now => C.toggle(s, now)); };
-let wheel = 0;
-$('pill').onwheel = e => {
-    wheel += e.deltaY;
-    if (Math.abs(wheel) < 50) return;
-    act(now => C.nudge(s, wheel < 0 ? 1 : -1, now));
-    wheel = 0;
-};
-
 // Keys work whatever was clicked last; only text boxes keep their own.
 addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.preventDefault(); return setOpen(false); }
+    if (e.key === 'Escape') { e.preventDefault(); return send('close'); }
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input:not([type=checkbox])')) return;
     const keys = {' ': 'play', r: 'restart', s: 'skip', delete: 'stop'};
     const id = keys[e.key.toLowerCase()];
@@ -181,16 +152,11 @@ addEventListener('keydown', e => {
 addEventListener('mouseup', e => { if (e.target.closest('button, summary')) document.activeElement?.blur(); });
 
 // Player controls for whatever is playing on this PC.
-let player = {has: false, playing: false, title: ''}, room = 0;
+let player = {has: false, playing: false, title: ''};
 function renderMedia() {
-    // Too little taskbar left for player buttons: keep the timer, drop the rest.
-    $('media').hidden = !player.has || (room > 0 && room < 170);
-    document.documentElement.style.setProperty('--room', room > 0 ? `${room}px` : '420px');
+    $('media').hidden = !player.has;
     $('mediaIcon').setAttribute('d', player.playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
-    $('track').textContent = player.title;
-    $('track').title = player.title;
-    $('track').hidden = !s.showTitle || !player.title;
-    fit();
+    $('track').textContent = $('track').title = player.title || 'Playing';
 }
 for (const b of document.querySelectorAll('[data-media]')) b.onclick = () => send('media', b.dataset.media);
 
@@ -203,84 +169,147 @@ const openSocket = (url, on) => {
     return {send: text => { if (ws.readyState === 1) ws.send(text); }, close: () => ws.close()};
 };
 
+const applied = () => { save(); buildPresets(); syncBoxes(); bookChime(); update(); };
+if (!serverAddress(memo.server)) delete memo.code;
 const link = new Link({
+    relay: memo.server,
     open: openSocket,
     state: () => s,
-    applied: () => { save(); buildPresets(); syncBoxes(); bookChime(); update(); },
-    status: text => { linkStatus = text; render(); },
+    applied,
+    status: text => { linkStatus = text; showLinked(); },
     pendingAt: memo.pending ?? null,
     savePending: at => { memo.pending = at; remember(); },
 });
+const lan = new Lan({
+    name: memo.name ?? 'Windows PC',
+    memo: memo.lan ?? {},
+    random: n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join(''),
+    state: () => s,
+    applied,
+    changed: () => showLinked(),
+    save: m => { memo.lan = m; remember(); },
+    send: (text, to) => send('udp', to ?? '', text),
+});
+// The network is used only while linked, or while the list of devices is on screen.
+let air = false, panelOpen = false;
+function listen() {
+    const want = !!lan.key || lan.looking || !!lan.pair;
+    if (want || air) send('air', want ? '1' : '0');
+    air = want;
+}
+function look() {
+    const on = panelOpen && $('devices').open;
+    if (on === lan.looking) return;
+    lan.looking = on;
+    listen();
+    lan.look(on);
+}
+$('devices').ontoggle = look;
 
+let drawn = '';
 function showLinked() {
-    $('unlink').hidden = !memo.code;
-    $('join').hidden = !!memo.code;
+    const {pair, key, near} = lan, busy = pair && pair.phase !== 'done', own = !!memo.code, check = busy && pair.phase === 'check';
+    $('devstate').textContent = own ? linkStatus.toLowerCase() : key ? 'linked' : '';
+    $('note').textContent = busy ? `${pair.name}: ${check ? pair.mine ? 'now tap the same on the other device.' : 'does it show the same number?' : 'connecting…'}`
+        : own ? 'Linked through your server.' : key ? lan.peers().map(p => `${p.name}, ${p.near ? 'nearby' : 'not on this network'}`).join('\n') || 'Waiting for the other device'
+            : near.size ? 'Choose one to link it.' : 'Open Stint on another device on this Wi-Fi or hotspot. It appears here.';
+    $('pin').hidden = !check;
+    $('pin').textContent = check ? pair.digits : '';
+    $('answer').hidden = !busy;
+    $('yes').hidden = !check || pair.mine;
+    $('unlink').hidden = busy || !own && !key;
+    $('own').hidden = !!busy;
+    $('join').hidden = own;
+    const list = busy || own ? [] : [...near].map(([id, d]) => [id, d.name]), next = JSON.stringify(list);
+    if (next !== drawn) {
+        drawn = next;
+        $('nearby').replaceChildren(...list.map(([id, name]) => {
+            const b = document.createElement('button');
+            b.textContent = name;
+            b.className = 'strong';
+            b.onclick = () => lan.ask(id);
+            return b;
+        }));
+    }
 }
-
-function join(code) {
-    memo = {code};
+$('yes').onclick = () => lan.confirm();
+$('no').onclick = () => lan.cancel();
+$('unlink').onclick = () => {
+    link.stop();
+    memo = {name: memo.name, lan: memo.lan};
     remember();
-    link.join(code);
+    lan.unlink();
+    linkStatus = '';
+    $('ownpin').hidden = true;
+    $('ownnote').textContent = '';
     showLinked();
-    render();
-}
+};
 
+// Through a server of the person's own.
+function join(code, server) {
+    lan.unlink();
+    memo = {name: memo.name, lan: memo.lan, code, server};
+    remember();
+    link.join(code, server);
+    showLinked();
+}
+function server() {
+    const at = serverAddress($('server').value);
+    if (!at) $('ownnote').textContent = "Enter the server's address first, such as stint.example.com.";
+    return at;
+}
+const why = e => e.message === 'closed' ? 'This server is private.' : 'Could not reach the server. Check the address and your connection.';
+$('server').value = (memo.server ?? '').replace('wss://', '');
 $('show').onclick = async () => {
-    if (offering) return;
+    const at = server();
+    if (!at || offering) return;
     offering = true;
-    $('note').textContent = '';
-    const code = memo.code ?? newCode();
+    $('ownnote').textContent = 'Getting a code…';
+    const code = memo.code && memo.server === at ? memo.code : newCode();
     try {
-        const {pin, ttl} = await offerPin(openSocket, code);   // link only once a code really exists
-        if (!memo.code) join(code);
-        else if (memo.code !== code) return;
-        $('pin').textContent = `${pin.slice(0, 3)} ${pin.slice(3)}`;
-        $('pin').hidden = false;
-        $('note').textContent = 'Type it on the other device within 5 minutes.';
-        setTimeout(() => { $('pin').hidden = true; $('note').textContent = ''; }, ttl);
-    } catch (_e) {
-        $('note').textContent = 'Could not get a code. Check your connection and try again.';
+        const {pin, ttl} = await offerPin(openSocket, code, at);   // link only once a code really exists
+        if (memo.code !== code) join(code, at);
+        $('ownpin').textContent = `${pin.slice(0, 3)} ${pin.slice(3)}`;
+        $('ownpin').hidden = false;
+        $('ownnote').textContent = 'Type it on your other devices within 5 minutes.';
+        setTimeout(() => { $('ownpin').hidden = true; $('ownnote').textContent = ''; }, ttl);
+    } catch (e) {
+        $('ownnote').textContent = why(e);
     } finally {
         offering = false;
     }
 };
 $('join').onsubmit = async e => {
     e.preventDefault();
-    const text = $('code').value;
-    const digits = text.replace(/\s/g, '');
-    let code = parseCode(text);
-    if (!code && /^\d{6}$/.test(digits)) {
-        try { code = await claimPin(openSocket, digits); }
-        catch (_e) { $('note').textContent = 'Could not check the code. Try again in a minute.'; return; }
-    }
-    if (!code) { $('note').textContent = 'That code is wrong or has expired.'; return; }
-    $('code').value = '';
-    $('note').textContent = 'Linked.';
-    join(code);
-};
-$('unlink').onclick = () => {
-    link.stop();
-    memo = {};
-    remember();
-    linkStatus = '';
-    $('pin').hidden = true;
-    $('note').textContent = '';
-    showLinked();
-    render();
+    const at = server(), digits = $('code').value.replace(/\s/g, '');
+    if (!at) return;
+    if (!/^\d{6}$/.test(digits)) { $('ownnote').textContent = 'Type the 6 digits shown on the other device.'; return; }
+    $('ownnote').textContent = 'Checking…';
+    try {
+        const code = await claimPin(openSocket, digits, at);
+        $('ownnote').textContent = code ? '' : 'No such code. It may have expired, or a digit is off.';
+        if (code) { $('code').value = ''; join(code, at); }
+    } catch (e2) { $('ownnote').textContent = why(e2); }
 };
 
 host?.addEventListener('message', e => {
     const [type, ...rest] = String(e.data).split('\t');
-    if (type === 'room') { room = +rest[0]; renderMedia(); }
-    if (type === 'collapse') setOpen(false);
+    if (type === 'tick') { update(); if (air || lan.key) { listen(); lan.tick(); } }
+    if (type === 'udp') lan.receive(rest[1], rest[0]);
+    if (type === 'wake') { link.wake(); lan.wake(); update(); }
+    if (type === 'open') { panelOpen = true; document.body.tabIndex = -1; document.body.focus(); document.documentElement.style.setProperty('--fit', `${screen.availHeight - 24}px`); look(); lan.wake(); link.wake(); }
+    if (type === 'closed') { panelOpen = false; look(); }
     if (type === 'toggle') act(now => C.toggle(s, now));
+    if (type === 'nudge') act(now => C.nudge(s, +rest[0], now));
     if (type === 'autostart') $('autostart').checked = rest[0] === '1';
+    if (type === 'name' && rest[0]) { memo.name = lan.name = rest[0]; remember(); }
     if (type === 'media') { player = {has: rest[0] === '1', playing: rest[1] === '1', title: rest[2] ?? ''}; renderMedia(); }
 });
 addEventListener('online', () => link.wake());
 
 buildPresets();
 syncBoxes();
+renderMedia();
 showLinked();
 if (parseCode(memo.code)) link.start(memo.code);
 bookChime();

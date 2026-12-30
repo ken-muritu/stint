@@ -29,7 +29,7 @@ final class Lan {
     static final class Pair {
         String phase = "ask", peer, at, name, digits = "";
         boolean mine;
-        private boolean leads, theirs, gives;
+        private boolean leads, theirs, gives, has, on;
         private String p, r, s, c, k = "";
         private BigInteger secret;
         private long until;
@@ -112,7 +112,7 @@ final class Lan {
 
     // ---- pairing
     private Pair begin(boolean leads, String peer, String at, String who) {
-        Pair p = new Pair(); p.leads = leads; p.peer = peer; p.at = at; p.name = clean(who); p.secret = new BigInteger(256, RANDOM); p.p = power(BigInteger.valueOf(2), p.secret); p.r = random(16); p.until = host.now() + 90000;
+        Pair p = new Pair(); p.leads = leads; p.peer = peer; p.at = at; p.name = clean(who); p.secret = new BigInteger(256, RANDOM); p.p = power(BigInteger.valueOf(2), p.secret); p.r = random(16); p.until = host.now() + 90000; p.has = key != null; p.on = !host.state().idle();
         return pair = p;
     }
     void ask(String i) {
@@ -123,11 +123,12 @@ final class Lan {
     }
     void cancel() { if (pair != null) packet(obj("t", "no", "to", pair.peer), pair.at); pair = null; host.changed(); }
     private boolean agree(Pair p, JSONObject m) {
-        String q = m.optString("p"), r = m.optString("r"); BigInteger v = new BigInteger(q, 16); boolean has = m.optBoolean("has");
+        String q = m.optString("p"), r = m.optString("r"); BigInteger v = new BigInteger(q, 16); boolean has = m.optBoolean("has"), on = m.optBoolean("on");
         if (v.compareTo(BigInteger.valueOf(2)) < 0 || v.compareTo(P.subtract(BigInteger.valueOf(2))) > 0) return false;
         p.s = sha256(power(v, p.secret) + (p.leads ? p.p + q + p.r + r : q + p.p + r + p.r));
         p.digits = String.format(Locale.ROOT, "%04d", Long.parseLong(sha256("show" + p.s).substring(0, 12), 16) % 10000);
-        p.gives = p.leads ? key != null || !has : key != null && !has;
+        // The linked one hands over the key; when neither is, the one with a timer going, so that a link never loses it.
+        p.gives = p.leads ? p.has || !has && (p.on || !on) : !has && (p.has || p.on && !on);
         p.phase = "check"; return true;
     }
     void confirm() {
@@ -142,7 +143,7 @@ final class Lan {
         if (!p.mine || !p.theirs || p.phase.equals("done")) return;
         p.phase = "done"; p.until = host.now() + 8000;       // keep saying yes for a while: the other side may have missed it
         if (!p.gives) { key = xor(p.k, hmac(p.s, "wrap").substring(0, 32)); n = 0; u = ""; known = new JSONArray(); live.clear(); }
-        remember(p.peer, p.name, p.at); store(); wake(); host.changed();
+        near.remove(p.peer); remember(p.peer, p.name, p.at); store(); wake(); host.changed();
     }
 
     void receive(String text, String at) {
@@ -153,19 +154,19 @@ final class Lan {
         boolean half = hex(m.optString("p"), 512) && hex(m.optString("r"), 32);
         if (t.equals("doc")) heard(m, i, at);
         else if (t.equals("here") && looking) {
+            if (key != null && friend(i) != null) return;
             boolean old = near.containsKey(i);
             if (old || near.size() < 20) { Near d = new Near(); d.name = clean(m.optString("name")); d.at = at; d.seen = host.now(); near.put(i, d); }
             if (!old) { here(); host.changed(); }
         } else if (t.equals("ask") && looking && hex(m.optString("c"), 64)) {
             if (p != null && !(ours && p.leads && p.phase.equals("ask") && i.compareTo(id) < 0)) return;     // both tapped at once: the lower id leads
             Pair q = begin(false, i, at, m.optString("name")); q.c = m.optString("c");
-            q.say = () -> packet(obj("t", "key", "to", i, "p", q.p, "r", q.r, "has", key != null), q.at);
+            q.say = () -> packet(obj("t", "key", "to", i, "p", q.p, "r", q.r, "has", q.has, "on", q.on), q.at);
             q.say.run(); host.changed();
         } else if (!ours) return;
         else if (t.equals("key") && p.leads && p.phase.equals("ask") && half) {
             if (!agree(p, m)) return;
-            boolean had = key != null;
-            p.say = () -> packet(obj("t", "open", "to", i, "p", p.p, "r", p.r, "has", had), p.at);
+            p.say = () -> packet(obj("t", "open", "to", i, "p", p.p, "r", p.r, "has", p.has, "on", p.on), p.at);
             p.say.run(); host.changed();
         } else if (t.equals("open") && !p.leads && p.phase.equals("ask") && half) {
             if (!sha256(m.optString("p") + m.optString("r")).equals(p.c) || !agree(p, m)) pair = null;

@@ -43,7 +43,8 @@
   <details id="devices">
     <summary>Link your devices</summary>
     <div id="unlinked">
-      <p>One timer on your phone and computer. Start on one, pause on the other. No account.</p>
+      <p>The Android, Windows and Linux apps link by themselves on the same Wi-Fi or hotspot, with no server. A website cannot do that, so it needs a <a href="https://github.com/ken-muritu/stint#your-own-server">server of your own</a>.</p>
+      <input id="server" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="Server address" aria-label="Address of your server">
       <button id="show">Show a code</button>
       <form id="join" class="row" method="dialog">
         <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" aria-label="Code from your other device">
@@ -57,7 +58,7 @@
     <div id="offer" hidden>
       <p>Type this on your other device, under Link your devices:</p>
       <output id="pin"></output>
-      <p>Valid for 5 minutes, one use. Or scan with a phone camera:</p>
+      <p>Valid for 5 minutes. Or scan with a phone camera:</p>
       <canvas id="qr" role="img" aria-label="QR code that links another device"></canvas>
       <button id="copy">Copy link</button>
     </div>
@@ -90,7 +91,7 @@
     </section>
     <section>
       <h2>One timer, every screen</h2>
-      <p>Link with a 6-digit code. A pause on your phone pauses your laptop. It catches up after being offline.</p>
+      <p>In the apps, devices on the same Wi-Fi find each other. A pause on your phone pauses your laptop. No account, server or internet.</p>
     </section>
     <section>
       <h2>Exact and quiet</h2>

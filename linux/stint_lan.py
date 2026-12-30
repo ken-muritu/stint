@@ -18,7 +18,8 @@ def dump(m): return json.dumps(m, separators=(',', ':'), ensure_ascii=False)
 
 
 class Pair:
-    def __init__(self, role, peer, at, name, until):
+    def __init__(self, role, peer, at, name, until, has, on):
+        self.has, self.on = has, on
         self.phase, self.role, self.peer, self.at, self.name, self.until = 'ask', role, peer, at, clean(name), until
         self.mine = self.theirs = self.gives = False
         self.secret = secrets.randbits(256)
@@ -113,7 +114,7 @@ class Lan:
     def ask(self, i):
         d = self.near.get(i)
         if d:
-            p = self.pair = Pair('A', i, d['at'], d['name'], self.now() + 90_000)
+            p = self.pair = Pair('A', i, d['at'], d['name'], self.now() + 90_000, bool(self.key), self.state['mode'] != 'idle')
             p.say = lambda: self._packet({'t': 'ask', 'to': i, 'name': self.name, 'c': sha256(p.p + p.r)}, p.at)
             p.say()
             self.redraw()
@@ -130,7 +131,9 @@ class Lan:
             return False
         p.s = sha256(power(n, p.secret) + ''.join([p.p, m['p'], p.r, m['r']] if p.role == 'A' else [m['p'], p.p, m['r'], p.r]))
         p.digits = f"{int(sha256('show' + p.s)[:12], 16) % 10000:04}"
-        p.gives = bool(self.key) or not m.get('has') if p.role == 'A' else bool(self.key) and not m.get('has')
+        # The linked one hands over the key; when neither is, the one with a timer going, so that a link never loses it.
+        has, on = m.get('has') is True, m.get('on') is True
+        p.gives = p.has or not has and (p.on or not on) if p.role == 'A' else not has and (p.has or p.on and not on)
         p.phase = 'check'
         return True
 
@@ -161,6 +164,7 @@ class Lan:
         if not p.gives:
             self.key, self.n, self.u, self.known = xor(p.k, hmac(p.s, 'wrap')[:32]), 0, '', []
             self.live.clear()
+        self.near.pop(p.peer, None)
         self.known = [{'id': p.peer, 'name': p.name, 'at': p.at}, *(x for x in self.known if x['id'] != p.peer)][:8]
         self._store()
         self.wake()
@@ -180,6 +184,8 @@ class Lan:
         if t == 'doc':
             self._heard(m, at)
         elif t == 'here' and self.looking:
+            if self.key and any(x['id'] == i for x in self.known):
+                return
             old = i in self.near
             if old or len(self.near) < 20:
                 self.near[i] = {'name': clean(m.get('name')), 'at': at, 'seen': self.now()}
@@ -189,17 +195,16 @@ class Lan:
         elif t == 'ask' and self.looking and is_hex(m.get('c'), 64):
             if p and not (ours and p.role == 'A' and p.phase == 'ask' and i < self.id):      # both tapped at once: the lower id leads
                 return
-            q = self.pair = Pair('B', i, at, m.get('name'), self.now() + 90_000)
+            q = self.pair = Pair('B', i, at, m.get('name'), self.now() + 90_000, bool(self.key), self.state['mode'] != 'idle')
             q.c = m['c']
-            q.say = lambda: self._packet({'t': 'key', 'to': i, 'p': q.p, 'r': q.r, 'has': bool(self.key)}, q.at)
+            q.say = lambda: self._packet({'t': 'key', 'to': i, 'p': q.p, 'r': q.r, 'has': q.has, 'on': q.on}, q.at)
             q.say()
             self.redraw()
         elif not ours:
             return
         elif t == 'key' and p.role == 'A' and p.phase == 'ask' and is_hex(m.get('p'), 512) and is_hex(m.get('r'), 32):
             if self._agree(p, m):
-                had = bool(self.key)
-                p.say = lambda: self._packet({'t': 'open', 'to': i, 'p': p.p, 'r': p.r, 'has': had}, p.at)
+                p.say = lambda: self._packet({'t': 'open', 'to': i, 'p': p.p, 'r': p.r, 'has': p.has, 'on': p.on}, p.at)
                 p.say()
                 self.redraw()
         elif t == 'open' and p.role == 'B' and p.phase == 'ask' and is_hex(m.get('p'), 512) and is_hex(m.get('r'), 32):

@@ -11,7 +11,9 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Calendar from 'resource:///org/gnome/shell/ui/calendar.js';
 import * as Core from './core.js';
 import {DownloadWatcher, MicWatcher, EventWatcher, size as fmtSize} from './live.js';
-import {Link, newCode, parseCode, offerPin, claimPin} from './link.js';
+import {Link, newCode, parseCode, serverAddress, offerPin, claimPin} from './link.js';
+import {Lan} from './lan.js';
+import {Air} from './air.js';
 
 const stateFile = name => GLib.build_filenamev([GLib.get_user_state_dir(), name]);
 const STATE_FILE = stateFile('stint.json');
@@ -214,46 +216,108 @@ class TimerButton extends PanelMenu.Button {
         this._open = socketOpener(this._session);
         this._linkStatus = '';
 
-        const sub = new PopupMenu.PopupSubMenuMenuItem('Link devices');
+        const sub = this._linkMenu = new PopupMenu.PopupSubMenuMenuItem('Link devices');
         this._pin = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
-        this._pin.visible = false;
         this._pin.label.add_style_class_name('ft-pin');
-        this._showCode = sub.menu.addAction('Show a code', () => this._offer());
-        // Keep the menu open so the digits can be read.
-        this._showCode.activate = () => this._offer();
+        this._note = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
+        this._note.label.clutter_text.line_wrap = true;
+        sub.menu.addMenuItem(this._note);
         sub.menu.addMenuItem(this._pin);
-        const entryItem = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
-        this._codeEntry = new St.Entry({hint_text: '6-digit code, then Enter', can_focus: true,
-            x_expand: true, style_class: 'ft-entry'});
-        this._codeEntry.clutter_text.connect('activate', () => this._claim());
-        entryItem.add_child(this._codeEntry);
-        sub.menu.addMenuItem(entryItem);
+        const stay = (label, fn) => {               // the menu stays open, so the numbers can be read
+            const item = sub.menu.addAction(label, fn);
+            item.activate = fn;
+            return item;
+        };
+        this._nearby = Array.from({length: 5}, () => { const item = stay('', () => item.fn?.()); return item; });
+        this._yes = stay('They match', () => this._lan.confirm());
+        this._no = stay('Cancel', () => this._lan.cancel());
+        const entry = (hint, fn) => {
+            const item = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+            item.entry = new St.Entry({hint_text: hint, can_focus: true, x_expand: true, style_class: 'ft-entry'});
+            item.entry.clutter_text.connect('activate', fn);
+            item.add_child(item.entry);
+            sub.menu.addMenuItem(item);
+            return item;
+        };
+        this._server = entry('Own server address (optional)', () => this._drawLink());
+        this._server.entry.clutter_text.connect('text-changed', () => this._drawLink());
+        this._showCode = stay('Show a code', () => this._offer());
+        this._codeItem = entry('6-digit code, then Enter', () => this._claim());
+        this._codeEntry = this._codeItem.entry;
         this._unlinkItem = sub.menu.addAction('Unlink', () => this._unlink());
-        this._unlinkItem.visible = !!this._memo.code;
         this.menu.addMenuItem(sub);
+        sub.menu.connect('open-state-changed', (_m, open) => { if (this._lan) { this._lan.look(open); this._beat(); } });
 
+        const applied = () => { this._save(); this._buildPresets(); this._onTick(); this._onSettings(); };
+        if (!serverAddress(this._memo.server)) delete this._memo.code;
         this._link = new Link({
+            relay: this._memo.server,
             open: this._open,
             state: () => this.s,
-            applied: () => { this._save(); this._buildPresets(); this._onTick(); this._onSettings(); },
+            applied,
             status: status => { this._linkStatus = status; this._refresh(); },
             pendingAt: this._memo.pending ?? null,
             savePending: at => { this._memo.pending = at; this._saveLink(); },
         });
+        this._air = new Air((t, from) => this._lan?.receive(t, from));
+        this._lan = new Lan({
+            name: GLib.get_host_name().split('.')[0],
+            random: n => Array.from({length: n}, () => GLib.random_int_range(0, 256).toString(16).padStart(2, '0')).join(''),
+            memo: this._memo.lan ?? {},
+            state: () => this.s,
+            applied,
+            changed: () => { this._drawLink(); this._refresh(); },
+            save: memo => { this._memo.lan = memo; this._saveLink(); },
+            send: (t, to) => this._air.send(t, to),
+        });
         if (parseCode(this._memo.code)) this._link.start(this._memo.code);
+        this._drawLink();
+        this._beat();
         this._network = Gio.NetworkMonitor.get_default();
-        this._networkId = this._network.connect('network-changed', (_m, up) => { if (up) this._link.wake(); });
+        this._networkId = this._network.connect('network-changed', (_m, up) => { if (up) { this._link.wake(); this._lan.wake(); } });
     }
 
     _saveLink() {
         try { GLib.file_set_contents(LINK_FILE, JSON.stringify(this._memo)); } catch (e) { logError(e, 'stint link'); }
     }
 
-    _join(code) {
-        this._memo = {code};
+    // The socket is open, and the clock runs, only while there is someone to talk to.
+    _beat() {
+        if (this._beatId) { GLib.source_remove(this._beatId); this._beatId = 0; }
+        if (!this._lan) return;
+        if (!this._lan.key && !this._lan.looking && !this._lan.pair) return this._air.close();
+        this._air.open();
+        this._lan.tick();
+        this._beatId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => { this._beatId = 0; this._beat(); return GLib.SOURCE_REMOVE; });
+    }
+
+    _drawLink() {
+        if (!this._lan) return;
+        const {pair, key, near} = this._lan, busy = pair && pair.phase !== 'done', own = !!this._memo.code, check = busy && pair.phase === 'check';
+        const typed = serverAddress(this._server.entry.get_text());
+        this._note.label.text = busy ? `${pair.name}: ${check ? pair.mine ? 'now confirm on the other device' : 'same number there?' : 'connecting…'}`
+            : own ? `Through your server` : key ? this._lan.peers().map(p => `${p.name}, ${p.near ? 'nearby' : 'not on this network'}`).join('\n') || 'Waiting for the other device'
+                : near.size ? 'Choose a device' : 'Open Stint on another device on this Wi-Fi or hotspot.';
+        if (!own || busy) { this._pin.label.text = check ? pair.digits : ''; this._pin.visible = !!check; }
+        const list = busy || own ? [] : [...near];
+        this._nearby.forEach((item, i) => {
+            item.visible = i < list.length;
+            if (item.visible) { item.label.text = `Link ${list[i][1].name}`; item.fn = () => this._lan.ask(list[i][0]); }
+        });
+        this._yes.visible = check && !pair.mine;
+        this._no.visible = !!busy;
+        this._server.visible = !own && !key && !busy;
+        this._showCode.visible = own || this._server.visible && !!typed;
+        this._codeItem.visible = !own && this._showCode.visible;
+        this._unlinkItem.visible = !busy && (own || !!key);
+    }
+
+    _join(code, server) {
+        this._lan.unlink();
+        this._memo = {code, server, lan: this._memo.lan};
         this._saveLink();
-        this._unlinkItem.visible = true;
-        this._link.join(code);
+        this._link.join(code, server);
+        this._drawLink();
     }
 
     _say(text) {
@@ -263,38 +327,41 @@ class TimerButton extends PanelMenu.Button {
     }
 
     async _offer() {
-        const code = this._memo.code ?? newCode();
+        const code = this._memo.code ?? newCode(), server = this._memo.server ?? serverAddress(this._server.entry.get_text());
+        if (!server) return;
         try {
-            const {pin} = await offerPin(this._open, code);
+            const {pin} = await offerPin(this._open, code, server);
             if (!this._link) return;
             // Link only once there is a code to give out.
-            if (!this._memo.code) this._join(code);
+            if (!this._memo.code) this._join(code, server);
             else if (this._memo.code !== code) return;
             this._say(`${pin.slice(0, 3)} ${pin.slice(3)}   (5 minutes)`);
-        } catch (_e) { this._say('No connection. Try again.'); }
+        } catch (e) { this._say(e.message === 'closed' ? 'This server is private.' : 'No connection. Try again.'); }
     }
 
     async _claim() {
-        const typed = this._codeEntry.get_text();
+        const typed = this._codeEntry.get_text(), server = serverAddress(this._server.entry.get_text());
+        if (!server) return;
         const digits = typed.replace(/\s/g, '');
         let code = parseCode(typed);
         try {
-            if (!code && /^\d{6}$/.test(digits)) code = await claimPin(this._open, digits);
+            if (!code && /^\d{6}$/.test(digits)) code = await claimPin(this._open, digits, server);
         } catch (_e) { return this._say('Could not check. Try again in a minute.'); }
         if (!this._link) return;
         if (!code) return this._say('Wrong or expired code.');
         this._codeEntry.set_text('');
-        this._join(code);
+        this._join(code, server);
         this._say('Linked');
     }
 
     _unlink() {
         this._link.stop();
-        this._memo = {};
-        this._saveLink();
+        delete this._memo.code;
+        delete this._memo.server;
+        delete this._memo.pending;
         this._linkStatus = '';
-        this._unlinkItem.visible = false;
         this._pin.visible = false;
+        this._lan.unlink();
         this._refresh();
     }
 
@@ -383,6 +450,7 @@ class TimerButton extends PanelMenu.Button {
     _save(at) {
         try { GLib.file_set_contents(STATE_FILE, JSON.stringify(this.s)); } catch (e) { logError(e, 'stint save'); }
         this._link?.changed(at);
+        this._lan?.changed(at);
     }
 
     remaining() { return Core.remaining(this.s, Date.now()); }
@@ -627,7 +695,7 @@ class TimerButton extends PanelMenu.Button {
         this._big.text = Core.clock(rem);
         const name = idle ? 'Ready' : `${mode === 'work' ? 'Work' : 'Break'}${running ? '' : ', paused'}`;
         this._sub.text = [name, sessions ? `${sessions} done` : '',
-            this._memo?.code ? this._linkStatus.toLowerCase() : ''].filter(Boolean).join(' · ');
+            this._memo?.code ? this._linkStatus.toLowerCase() : this._lan?.key ? 'linked' : ''].filter(Boolean).join(' · ');
         this._playBtn.child.icon_name = running ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
         for (const b of [this._restartBtn, this._skipBtn, this._stopBtn, ...this._adjust.get_children()]) {
             b.reactive = !idle;
@@ -657,6 +725,9 @@ class TimerButton extends PanelMenu.Button {
         if (this._networkId) { this._network.disconnect(this._networkId); this._networkId = 0; }
         this._link?.stop();
         this._link = null;
+        if (this._beatId) { GLib.source_remove(this._beatId); this._beatId = 0; }
+        this._lan = null;
+        this._air?.close();
         this._session?.abort();
         super.destroy();
     }

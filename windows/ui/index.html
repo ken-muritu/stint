@@ -2,26 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss://stint-sync.muritu.top">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss:">
 <title>Stint</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="root">
-  <div id="pill">
-    <button id="face" title="Click: open. Middle-click: start or pause. Scroll: add or remove a minute. Drag: move." aria-label="Open Stint">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="7.5"/><circle class="arc" id="ring" cx="10" cy="10" r="7.5" pathLength="1"/></svg>
-      <span id="pilltime" hidden></span>
-    </button>
-    <div id="media" hidden>
-      <button data-media="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 5h3v14H6zM20 5v14L10 12z"/></svg></button>
-      <button data-media="play" aria-label="Play or pause music"><svg viewBox="0 0 24 24"><path id="mediaIcon" d="M8 5v14l11-7z"/></svg></button>
-      <button data-media="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M4 5v14l10-7zM15 5h3v14h-3z"/></svg></button>
-      <span id="track" hidden></span>
-    </div>
-  </div>
-
-  <main id="card" hidden>
+  <main id="card">
     <div class="face-row">
     <button data-add="-1" aria-label="Less"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v2H5z" fill="currentColor"/></svg></button>
     <section class="dial" aria-label="Timer">
@@ -45,7 +32,6 @@
       <label>Start work automatically <input type="checkbox" data-set="autoWork"></label>
       <label>Chime <input type="checkbox" data-set="sound"></label>
       <label>Notification <input type="checkbox" data-set="notify"></label>
-      <label>Track name in bar <input type="checkbox" data-set="showTitle"></label>
       <label>Start at sign-in <input type="checkbox" id="autostart"></label>
     <form class="row" id="custom">
       <input id="minutes" inputmode="decimal" placeholder="Other length" aria-label="Another length in minutes" autocomplete="off">
@@ -56,15 +42,30 @@
 
     <details id="devices">
       <summary>Link devices <span id="devstate"></span></summary>
-      <output id="pin" hidden></output>
-      <button id="show">Show a code</button>
-      <form id="join" class="row">
-        <input id="code" inputmode="numeric" placeholder="6-digit code" aria-label="Code from your other device" autocomplete="off">
-        <button type="submit">Link</button>
-      </form>
-      <button id="unlink" hidden>Unlink</button>
       <p id="note" role="status"></p>
+      <div id="nearby"></div>
+      <output id="pin" hidden></output>
+      <div class="row" id="answer" hidden><button id="no">Cancel</button><button id="yes" class="strong">They match</button></div>
+      <button id="unlink" hidden>Unlink this PC</button>
+      <details id="own">
+        <summary>Devices that are apart</summary>
+        <p>Linking works over the same Wi-Fi or hotspot. To link from anywhere, run Stint's small server yourself and enter its address on each device.</p>
+        <input id="server" placeholder="Server address" aria-label="Address of your server" autocomplete="off" spellcheck="false">
+        <form id="join" class="row">
+          <input id="code" inputmode="numeric" placeholder="6-digit code" aria-label="Code from your other device" autocomplete="off">
+          <button type="submit">Link</button>
+        </form>
+        <button id="show">Show a code</button>
+        <output id="ownpin" hidden></output>
+        <p id="ownnote" role="status"></p>
+      </details>
     </details>
+    <div id="media" hidden>
+      <span id="track"></span>
+      <button data-media="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 5h3v14H6zM20 5v14L10 12z"/></svg></button>
+      <button data-media="play" aria-label="Play or pause music"><svg viewBox="0 0 24 24"><path id="mediaIcon" d="M8 5v14l11-7z"/></svg></button>
+      <button data-media="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M4 5v14l10-7zM15 5h3v14h-3z"/></svg></button>
+    </div>
   <p id="done"></p>
   </main>
 </div>
