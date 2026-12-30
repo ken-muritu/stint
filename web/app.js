@@ -293,7 +293,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // Point each visitor at the instructions for their device.
 const ua = navigator.userAgent;
-const os = /iPhone|iPad/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'desktop';
+const os = /iPhone|iPad/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /CrOS/.test(ua) ? 'desktop' : /Linux/.test(ua) ? 'linux' : /Windows/.test(ua) ? 'windows' : 'desktop';
 document.querySelector(`[data-os="${os}"]`)?.classList.add('mine');
 
 navigator.serviceWorker?.register('sw.js');

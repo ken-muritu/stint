@@ -2,7 +2,7 @@ name = "stint-sync"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = false
-routes = [{ pattern = "stint-sync.muritu.top", custom_domain = true }]
+routes = [{ pattern = "stint.example.com", custom_domain = true }]   # your own domain
 
 [durable_objects]
 bindings = [{ name = "ROOM", class_name = "Room" }, { name = "PAIR", class_name = "Pairing" }]
