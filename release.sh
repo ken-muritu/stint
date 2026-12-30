@@ -9,4 +9,6 @@ rm -f stint-*.zip; (cd gnome/stint@daelus.co.ke && zip -q -r ../../stint-gnome.z
 zip -q -r stint-windows.zip windows web/core.js web/link.js web/favicon.ico web/icons package.json; zip -q -j stint-linux.zip linux/stint.py linux/stint_link.py linux/test_rules.py
 [ "${1:-}" = --build ] && exit
 [ -z "$(git status --porcelain)" ] && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo 'commit and push main first'; exit 1; }
-gh release create "v$v" stint.apk stint-gnome.zip stint-windows.zip stint-linux.zip --title "Stint $v" --notes "${NOTES:-Stint $v}"
+gh release view "v$v" >/dev/null 2>&1 || gh release create "v$v" --draft --target main --title "Stint $v" --notes "${NOTES:-Stint $v}"
+for f in stint.apk stint-gnome.zip stint-windows.zip stint-linux.zip; do for try in 1 2 3; do gh release upload "v$v" $f --clobber && break; [ $try -lt 3 ]; done; done
+gh release edit "v$v" --draft=false --latest      # public only once every file is there
