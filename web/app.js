@@ -62,21 +62,25 @@ function render() {
     const time = C.clock(ms);
     const name = idle ? 'Ready' : `${s.mode === 'work' ? 'Work' : 'Break'}${s.running ? '' : ', paused'}`;
     $('time').textContent = time;
-    $('phase').textContent = s.sessions ? `${name} · ${s.sessions} done` : name;
-    $('arc').style.strokeDashoffset = idle || !s.totalMs ? 1 : 1 - Math.min(1, ms / s.totalMs);
-    $('arc').style.visibility = idle ? 'hidden' : '';
+    $('phase').textContent = s.mode === 'break' ? 'Break' : 'Work';
+    $('until').textContent = idle ? 'minutes' : s.running ? `until ${new Date(s.endAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}` : 'paused';
+    $('done').textContent = `${C.today(s, Date.now()) || 'None'} done today`;
+    $('time').classList.toggle('long', time.length > 5);
+    for (const b of document.querySelectorAll('.presets button')) b.classList.toggle('on', +b.dataset.min === s[`${b.parentNode.dataset.mode}Min`]);
+    document.body.classList.toggle('idle', idle);
+    $('arc').style.strokeDashoffset = idle || !s.totalMs ? 0 : Math.min(1, ms / s.totalMs) - 1;
     document.body.classList.toggle('break', s.mode === 'break');
     document.body.classList.toggle('paused', !idle && !s.running);
     document.title = idle ? 'Stint · focus timer' : `${time} · Stint`;
     $('playIcon').setAttribute('d', s.running ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
     $('play').setAttribute('aria-label', s.running ? 'Pause' : idle ? 'Start' : 'Resume');
-    for (const b of document.querySelectorAll('#restart,#skip,#stop,#adjust button')) b.disabled = idle;
+    for (const b of document.querySelectorAll('#restart,#skip,#stop')) b.disabled = idle;
 }
 
 function update() {
     const due = s.endAt;
     const event = C.tick(s, Date.now());
-    if (event === 'break') notify('Time for a break', `Session ${s.sessions} done. Rest ${s.breakMin} min.`);
+    if (event === 'break') notify('Work block done', `Take ${s.breakMin} minutes.`);
     if (event === 'work') notify('Break over', s.autoWork ? 'Work has started.' : 'Press play when you are ready.');
     if (event) {
         save();
@@ -102,35 +106,19 @@ function act(change) {
 
 function buildPresets() {
     for (const row of document.querySelectorAll('.presets')) {
-        const {mode, key} = row.dataset;
-        const label = document.createElement('span');
-        label.textContent = mode === 'work' ? 'Work' : 'Break';
-        row.replaceChildren(label);
-        for (const m of s[key]) {
+        const {mode, key} = row.dataset, min = `${mode}Min`;
+        row.replaceChildren(...s[key].map(m => {
             const b = document.createElement('button');
+            b.type = 'button';
             b.textContent = m;
-            b.onclick = () => act(now => C.start(s, mode, m, now));
-            b.oncontextmenu = e => { e.preventDefault(); C.deletePreset(s, key, m); presetsChanged(); };
-            row.append(b);
-        }
-        const add = document.createElement('button');
-        add.textContent = '+';
-        add.title = 'Save the typed minutes as a preset';
-        add.onclick = () => {
-            const m = typed();
-            if (m === null) return;
-            C.savePreset(s, key, m);
-            $('minutes').value = '';
-            presetsChanged();
-        };
-        if (s[key].length < 5) row.append(add);
+            b.title = `${m} minutes. Right-click to remove.`;
+            b.dataset.min = m;
+            b.onclick = () => act(() => { s[min] = m; });
+            b.oncontextmenu = e => { e.preventDefault(); act(() => C.deletePreset(s, key, m)); buildPresets(); };
+            return b;
+        }));
     }
-}
-
-function presetsChanged() {
-    save();
-    link.changed();
-    buildPresets();
+    render();
 }
 
 function typed() {
@@ -143,15 +131,15 @@ $('play').onclick = () => act(now => C.toggle(s, now));
 $('restart').onclick = () => act(now => C.restart(s, now));
 $('skip').onclick = () => act(now => C.skip(s, now));
 $('stop').onclick = () => act(() => C.clear(s));
-$('reset').onclick = () => act(() => { s.sessions = 0; });
-for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => act(now => C.addMinutes(s, +b.dataset.add, now));
+for (const b of document.querySelectorAll('[data-add]')) b.onclick = () => act(now => C.nudge(s, +b.dataset.add, now));
 $('custom').onsubmit = e => {
     e.preventDefault();
     const m = typed();
     if (m === null) return;
     const mode = e.submitter?.value ?? 'work';
     $('minutes').value = '';
-    act(now => C.start(s, mode, m, now));
+    act(() => { s[`${mode}Min`] = m; C.savePreset(s, `${mode}Presets`, m); });
+    buildPresets();
 };
 function syncBoxes() {
     for (const box of document.querySelectorAll('[data-set]')) box.checked = s[box.dataset.set];
@@ -172,7 +160,7 @@ addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input, button, summary, a')) return;
     const keys = {' ': 'play', r: 'restart', s: 'skip', Escape: 'stop'};
     if (keys[e.key]) { e.preventDefault(); $(keys[e.key]).click(); }
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); act(now => C.addMinutes(s, e.key === 'ArrowUp' ? 1 : -1, now)); }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); act(now => C.nudge(s, e.key === 'ArrowUp' ? 1 : -1, now)); }
 });
 // Another tab or window changed the timer.
 addEventListener('storage', e => { if (e.key === KEY) { s = C.load(e.newValue ?? '{}'); buildPresets(); bookChime(); update(); } });

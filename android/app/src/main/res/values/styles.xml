@@ -1,0 +1,7 @@
+<resources>
+    <color name="bg">#1C1C1F</color>
+    <style name="Stint" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item><item name="android:statusBarColor">@color/bg</item><item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">#0A84FF</item>
+    </style>
+</resources>

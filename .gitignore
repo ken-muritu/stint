@@ -1,3 +1,6 @@
 .vercel
 *.zip
 node_modules
+*.apk
+*.zip
+__pycache__/

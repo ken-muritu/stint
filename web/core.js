@@ -5,14 +5,16 @@ const STALE_MS = 60 * 60 * 1000;   // a phase that ended over an hour ago is clo
 const LATE_MS = 2000;              // within this, the next phase starts from the exact end time
 
 export const defaults = () => ({mode: 'idle', running: false, endAt: 0, leftMs: 0, totalMs: 0,
-    workMin: 25, breakMin: 5, sessions: 0, autoBreak: true, autoWork: false, sound: true,
-    notify: true, showTitle: true, keepAwake: false, workPresets: [25, 30], breakPresets: [5, 10]});
+    workMin: 25, breakMin: 5, sessions: 0, day: '', autoBreak: true, autoWork: false, sound: true,
+    notify: true, showTitle: true, keepAwake: false, workPresets: [15, 25, 45, 60, 90], breakPresets: [3, 5, 10, 15]});
 
 export function load(json) {
     const s = defaults();
     let raw;
     try { raw = JSON.parse(json); } catch (_e) { return s; }
     if (!raw || typeof raw !== 'object') return s;
+    // The lengths before 2.0, never changed by hand, give way to today's.
+    if (`${raw.workPresets}|${raw.breakPresets}` === '25,30|5,10') raw = {...raw, workPresets: s.workPresets, breakPresets: s.breakPresets};
     for (const key of Object.keys(s)) {
         const v = raw[key];
         if (Array.isArray(s[key])) {
@@ -85,9 +87,17 @@ export function clear(s) {
     Object.assign(s, {mode: 'idle', running: false, endAt: 0, leftMs: 0, totalMs: 0});
 }
 
-function advance(s, from) {
+const date = at => { const d = new Date(at), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+export const today = (s, now) => s.day === date(now) ? s.sessions : 0;
+function count(s, at) {
+    s.sessions = s.day === date(at) ? s.sessions + 1 : 1;
+    s.day = date(at);
+}
+
+// Only a finished work block counts, not a skipped one.
+function advance(s, from, done) {
     if (s.mode === 'work') {
-        s.sessions += 1;
+        if (done) count(s, from);
         phase(s, 'break', s.autoBreak, from);
     } else {
         phase(s, 'work', s.autoWork, from);
@@ -95,7 +105,7 @@ function advance(s, from) {
 }
 
 export function skip(s, now) {
-    if (s.mode !== 'idle') advance(s, now);
+    if (s.mode !== 'idle') advance(s, now, false);
 }
 
 // Call on every timer wake-up. Returns 'break' or 'work' when that phase has just begun,
@@ -104,12 +114,20 @@ export function tick(s, now) {
     if (!s.running || now < s.endAt) return null;
     const late = now - s.endAt;
     if (late > STALE_MS) {
-        if (s.mode === 'work') s.sessions += 1;
+        if (s.mode === 'work') count(s, s.endAt);
         clear(s);
         return 'expired';
     }
-    advance(s, late <= LATE_MS ? s.endAt : now);
+    advance(s, late <= LATE_MS ? s.endAt : now, true);
     return s.mode;
+}
+
+const STEPS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 75, 90, 120, 180];
+// − and +: a minute while a block is on, the next usual length before it starts.
+export function nudge(s, way, now) {
+    if (s.mode !== 'idle') return addMinutes(s, way, now);
+    const near = STEPS.filter(m => way > 0 ? m > s.workMin : m < s.workMin);
+    if (near.length) s.workMin = way > 0 ? near[0] : near[near.length - 1];
 }
 
 export function savePreset(s, key, minutes) {
@@ -137,5 +155,6 @@ export function adopt(s, wire, offset) {
     const next = {...s};
     for (const key of SHARED) if (wire?.[key] !== undefined) next[key] = wire[key];
     next.endAt = wire?.running ? wire.endAt - offset : 0;
+    if (next.sessions !== s.sessions) next.day = date(Date.now());
     Object.assign(s, load(JSON.stringify(next)));
 }

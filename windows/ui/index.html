@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss://stint-sync.muritu.top">
+<title>Stint</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="root">
+  <div id="pill">
+    <button id="face" title="Click: open. Middle-click: start or pause. Scroll: add or remove a minute. Drag: move." aria-label="Open Stint">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle class="track" cx="10" cy="10" r="7.5"/><circle class="arc" id="ring" cx="10" cy="10" r="7.5" pathLength="1"/></svg>
+      <span id="pilltime" hidden></span>
+    </button>
+    <div id="media" hidden>
+      <button data-media="prev" aria-label="Previous track"><svg viewBox="0 0 24 24"><path d="M6 5h3v14H6zM20 5v14L10 12z"/></svg></button>
+      <button data-media="play" aria-label="Play or pause music"><svg viewBox="0 0 24 24"><path id="mediaIcon" d="M8 5v14l11-7z"/></svg></button>
+      <button data-media="next" aria-label="Next track"><svg viewBox="0 0 24 24"><path d="M4 5v14l10-7zM15 5h3v14h-3z"/></svg></button>
+      <span id="track" hidden></span>
+    </div>
+  </div>
+
+  <main id="card" hidden>
+    <div class="face-row">
+    <button data-add="-1" aria-label="Less"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v2H5z" fill="currentColor"/></svg></button>
+    <section class="dial" aria-label="Timer">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="56"/><circle class="arc" id="arc" cx="60" cy="60" r="56" pathLength="1"/></svg>
+      <div class="readout"><div id="phase" aria-live="polite">Work</div><div id="time" role="timer">25:00</div><div id="until">minutes</div></div>
+    </section>
+    <button data-add="1" aria-label="More"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor"/></svg></button>
+  </div>
+  <div class="transport">
+    <button id="stop" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z" fill="currentColor"/></svg></button>
+    <button id="play" class="primary" title="Start or pause (Space)" aria-label="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+    <button id="skip" title="Skip (S)" aria-label="Skip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l9-7zM16 5h3v14h-3z" fill="currentColor"/></svg></button>
+    <button id="restart" hidden>Restart</button>
+  </div>
+  <div class="seg presets" id="work" data-mode="work" data-key="workPresets" aria-label="Work minutes"></div>
+
+  <details id="settings">
+      <summary>Options</summary>
+    <div class="line">Break <div class="seg presets" data-mode="break" data-key="breakPresets" aria-label="Break minutes"></div></div>
+      <label>Start breaks automatically <input type="checkbox" data-set="autoBreak"></label>
+      <label>Start work automatically <input type="checkbox" data-set="autoWork"></label>
+      <label>Chime <input type="checkbox" data-set="sound"></label>
+      <label>Notification <input type="checkbox" data-set="notify"></label>
+      <label>Track name in bar <input type="checkbox" data-set="showTitle"></label>
+      <label>Start at sign-in <input type="checkbox" id="autostart"></label>
+    <form class="row" id="custom">
+      <input id="minutes" inputmode="decimal" placeholder="Other length" aria-label="Another length in minutes" autocomplete="off">
+      <button type="submit" value="work">Work</button>
+      <button type="submit" value="break">Break</button>
+    </form>
+    </details>
+
+    <details id="devices">
+      <summary>Link devices <span id="devstate"></span></summary>
+      <output id="pin" hidden></output>
+      <button id="show">Show a code</button>
+      <form id="join" class="row">
+        <input id="code" inputmode="numeric" placeholder="6-digit code" aria-label="Code from your other device" autocomplete="off">
+        <button type="submit">Link</button>
+      </form>
+      <button id="unlink" hidden>Unlink</button>
+      <p id="note" role="status"></p>
+    </details>
+  <p id="done"></p>
+  </main>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
