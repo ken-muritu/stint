@@ -408,7 +408,7 @@ class TimerButton extends PanelMenu.Button {
         const due = this.s.endAt;
         const event = Core.tick(this.s, Date.now());
         if (event) this.showActivity('alarm-symbolic', event === 'break' ? 'Time for a break' : 'Back to work', 8);
-        if (event === 'break') this._alert('Time for a break', `Session ${this.s.sessions} done. Rest ${this.s.breakMin} min.`);
+        if (event === 'break') this._alert('Work block done', `Take ${this.s.breakMin} minutes.`);
         if (event === 'work') this._alert('Break over', this.s.autoWork ? 'Work has started.' : 'Press play when you are ready.');
         if (event) this._save(due);
         this._refresh();
@@ -616,7 +616,7 @@ class TimerButton extends PanelMenu.Button {
     }
 
     _refresh() {
-        const {mode, running, sessions} = this.s;
+        const {mode, running} = this.s, sessions = Core.today(this.s, Date.now());
         const idle = mode === 'idle';
         const rem = idle ? this.s.workMin * 60000 : this.remaining();
         this._label.visible = !idle;

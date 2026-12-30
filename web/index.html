@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stint · focus timer</title>
 <meta name="description" content="A free focus and break timer that stays in step across your phone and computer. No account. Works offline.">
-<meta name="theme-color" content="#141519">
+<meta name="theme-color" content="#1c1c1f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-180.png">
@@ -24,37 +24,21 @@
 </header>
 <main>
   <div class="column app">
-  <section class="dial" aria-label="Timer">
-    <svg viewBox="0 0 120 120" aria-hidden="true">
-      <circle class="track" cx="60" cy="60" r="54"/>
-      <circle class="arc" id="arc" cx="60" cy="60" r="54" pathLength="1"/>
-    </svg>
-    <div class="readout">
-      <div id="time" role="timer">25:00</div>
-      <div id="phase" aria-live="polite">Ready</div>
-    </div>
-  </section>
-
+  <div class="face-row">
+    <button data-add="-1" aria-label="Less"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11h14v2H5z" fill="currentColor"/></svg></button>
+    <section class="dial" aria-label="Timer">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="56"/><circle class="arc" id="arc" cx="60" cy="60" r="56" pathLength="1"/></svg>
+      <div class="readout"><div id="phase" aria-live="polite">Work</div><div id="time" role="timer">25:00</div><div id="until">minutes</div></div>
+    </section>
+    <button data-add="1" aria-label="More"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor"/></svg></button>
+  </div>
   <div class="transport">
-    <button id="restart" title="Restart (R)" aria-label="Restart"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.6 4.700M5 4v6h6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-    <button id="play" class="primary" title="Start or pause (Space)" aria-label="Start"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
-    <button id="skip" title="Skip (S)" aria-label="Skip"><svg viewBox="0 0 24 24"><path d="M5 5v14l9-7zM16 5h3v14h-3z" fill="currentColor"/></svg></button>
-    <button id="stop" title="Stop (Esc)" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z" fill="currentColor"/></svg></button>
+    <button id="stop" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z" fill="currentColor"/></svg></button>
+    <button id="play" class="primary" title="Start or pause (Space)" aria-label="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+    <button id="skip" title="Skip (S)" aria-label="Skip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l9-7zM16 5h3v14h-3z" fill="currentColor"/></svg></button>
+    <button id="restart" hidden>Restart</button>
   </div>
-
-  <div class="row" id="adjust">
-    <button data-add="-5">−5</button><button data-add="-1">−1</button><button data-add="1">+1</button><button data-add="5">+5</button>
-  </div>
-
-  <div class="row presets" data-mode="work" data-key="workPresets"></div>
-  <div class="row presets" data-mode="break" data-key="breakPresets"></div>
-
-  <form class="row" id="custom" method="dialog">
-    <input id="minutes" inputmode="decimal" placeholder="Minutes" aria-label="Minutes" autocomplete="off">
-    <button type="submit" value="work">Work</button>
-    <button type="submit" value="break">Break</button>
-  </form>
-
+  <div class="seg presets" id="work" data-mode="work" data-key="workPresets" aria-label="Work minutes"></div>
 
   <details id="devices">
     <summary>Link your devices</summary>
@@ -80,16 +64,22 @@
     <p id="note" role="status"></p>
   </details>
 
-  <details>
-    <summary>Settings</summary>
-    <label>Auto-start breaks <input type="checkbox" data-set="autoBreak"></label>
-    <label>Auto-start work <input type="checkbox" data-set="autoWork"></label>
-    <label>Sound <input type="checkbox" data-set="sound"></label>
+  <details id="settings">
+    <summary>Options</summary>
+    <div class="line">Break <div class="seg presets" data-mode="break" data-key="breakPresets" aria-label="Break minutes"></div></div>
+    <label>Start breaks automatically <input type="checkbox" data-set="autoBreak"></label>
+    <label>Start work automatically <input type="checkbox" data-set="autoWork"></label>
+    <label>Chime <input type="checkbox" data-set="sound"></label>
     <label>Notification <input type="checkbox" data-set="notify"></label>
     <label>Keep screen on <input type="checkbox" data-set="keepAwake"></label>
-    <button id="reset">Reset session count</button>
-    <p>Right-click or long-press a preset to delete it. Keys: Space, ↑ ↓, R, S, Esc.</p>
+    <form class="row" id="custom">
+      <input id="minutes" inputmode="decimal" placeholder="Other length" aria-label="Another length in minutes" autocomplete="off">
+      <button type="submit" value="work">Work</button>
+      <button type="submit" value="break">Break</button>
+    </form>
+    <p>Right-click or long-press a length to remove it. Keys: Space, ↑ ↓, R, S, Esc.</p>
   </details>
+  <p id="done"></p>
 
   </div>
 
@@ -113,10 +103,10 @@
         <li data-os="desktop"><b>Windows, Linux, Mac (Chrome, Edge):</b> the install icon in the address bar.</li>
         <li data-os="mac"><b>Mac (Safari):</b> File, then Add to Dock.</li>
         <li data-os="ios"><b>iPhone, iPad:</b> Share, then Add to Home Screen.</li>
-        <li data-os="android"><b>Android:</b> browser menu, then Install app.</li>
+        <li data-os="android"><b>Android:</b> <a href="https://github.com/ken-muritu/stint/releases/latest/download/stint.apk">Download the app</a>. It rings with the screen off and updates itself.</li>
         <li data-os="linux"><b>Linux top bar (GNOME 50):</b> with player controls. <a href="https://github.com/ken-muritu/stint/releases/latest/download/stint-gnome.zip">Download</a> · <a href="https://github.com/ken-muritu/stint#gnome-top-bar">How to install</a></li>
       </ul>
-      <p>On phones, keep Stint open (Settings, Keep screen on). A phone stops background web apps, so the alarm cannot ring once the screen is off.</p>
+      <p>On iPhone, keep Stint open (Options, Keep screen on). iOS stops background web apps, so the alarm cannot ring once the screen is off.</p>
     </section>
   </div>
 </main>

@@ -90,7 +90,7 @@ export class Link {
 
     _await() {
         clearTimeout(this._deadline);
-        this._deadline = setTimeout(() => this._lost(), 10000);
+        this._deadline = setTimeout(() => this._lost(), 15000);
     }
 
     _ping() {
@@ -154,7 +154,7 @@ function ask(open, message, relay) {
             fn(value);
         };
         const offline = () => finish(reject, new Error('offline'));
-        const timer = setTimeout(offline, 10000);
+        const timer = setTimeout(offline, 25000);
         socket = open(`${relay}/pair`, {
             open: () => socket.send(JSON.stringify(message)),
             message: text => { try { finish(resolve, JSON.parse(text)); } catch (_e) { offline(); } },

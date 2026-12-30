@@ -22,9 +22,13 @@ The relay keeps only the timer (no names or accounts); see [privacy](https://foc
 | Windows, Linux, Mac (Chrome, Edge) | Open the site, click the install icon in the address bar |
 | Mac (Safari) | File → Add to Dock |
 | iPhone, iPad | Share → Add to Home Screen |
-| Android | Browser menu → Install app |
+| Android | [Download the app](https://github.com/ken-muritu/stint/releases/latest/download/stint.apk) and open it. Android asks once to allow installs from your browser |
+| Windows app | Unzip [stint-windows.zip](https://github.com/ken-muritu/stint/releases/latest/download/stint-windows.zip), then run `powershell -ExecutionPolicy Bypass -File windows\build.ps1` in that folder. It sits on the taskbar with player controls |
+| Linux menu bar | `linux/`, used by the cosmic-mac-ui menu bar |
 
-On phones keep Stint open (Settings → Keep screen on). Phones stop background web apps, so the alarm cannot ring once the screen is off.
+The Android, Windows and Linux apps look for a new release twice a day and update themselves. Android 11 and older ask you to confirm.
+
+On iPhone keep Stint open (Options → Keep screen on). iOS stops background web apps, so the alarm cannot ring once the screen is off.
 
 Keys: `Space` start/pause, `↑` `↓` one minute, `R` restart, `S` skip, `Esc` stop.
 
@@ -52,3 +56,7 @@ python3 -m http.server -d web 8000         # web app
 `web/core.js` (timing) and `web/link.js` (sync) are the sources; `npm run sync` copies them into the extension. The relay is in `sync/` (`wrangler deploy`), and `node tests/sync.live.js` checks it end to end. `web/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase, MIT.
 
 MIT licence. Made by [Daelus](https://daelus.co.ke).
+
+## Release
+
+Raise the version in `package.json`, `linux/stint.py` and `windows/Stint.cs`, merge to `main`, then run `./release.sh`. It tests, builds and signs everything and publishes one release that every app updates from. The Android key is not in this repo: `android/build.sh` says where it looks. An app signed with another key cannot update an installed one.
