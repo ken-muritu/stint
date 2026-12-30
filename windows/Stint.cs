@@ -15,7 +15,7 @@ using Windows.Media.Control;
 
 [assembly: System.Reflection.AssemblyTitle("Stint")]
 [assembly: System.Reflection.AssemblyProduct("Stint")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
 
 namespace Stint
 {

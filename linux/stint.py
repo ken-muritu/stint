@@ -3,7 +3,7 @@ Time is kept in milliseconds against the wall clock, so pausing or sleeping neve
 import json, os, subprocess, sys, time
 import stint_link as link
 
-VERSION = '2.0.0'
+VERSION = '2.0.1'
 
 FILE = os.path.expanduser('~/.local/state/mac-ui/stint.json')
 STALE, LATE = 3600_000, 2000          # ended over an hour ago: close quietly; ended just now: go on from the exact end

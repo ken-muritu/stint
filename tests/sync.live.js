@@ -56,6 +56,7 @@ await wait(800);
 phone.link.start(code);
 await until(() => phone.s.running, 'rejoining device catches up');
 // A preset change travels without any timer action.
+laptop.do((s, k) => C.deletePreset(s, k, s[k][0]), 'workPresets');
 laptop.do(C.savePreset, 'workPresets', 42);
 await until(() => phone.s.workPresets.includes(42), 'preset reaches the other device');
 
