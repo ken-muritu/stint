@@ -213,11 +213,9 @@ class App(Gtk.Application):
             self.quit()
         elif k in ('toggle', 'skip', 'stop'):
             self.timer.command(k)
-        elif k == '--version':
-            line.print_literal(f'Stint {stint.VERSION}\n') if hasattr(line, 'print_literal') else print(stint.VERSION)
         elif k != 'background':
             print(__doc__)
-        if k == '--version' or k not in ('open', 'toggle', 'skip', 'stop', 'background'):
+        if k not in ('open', 'toggle', 'skip', 'stop', 'background'):
             GLib.idle_add(lambda: self.useless() and self.quit())
         return 0
 
@@ -262,6 +260,8 @@ class App(Gtk.Application):
 
 
 def main():
+    if sys.argv[1:] in (['--version'], ['--help'], ['-h']):
+        return print(f'Stint {stint.VERSION}' if sys.argv[1] == '--version' else __doc__)
     if not Gdk.Display.get_default() and not Gtk.init_check():
         sys.exit('Stint needs a desktop session.')
     sys.exit(App().run(sys.argv))
