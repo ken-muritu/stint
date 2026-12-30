@@ -1,4 +1,5 @@
-// End-to-end check against the deployed relay: node tests/sync.live.js
+// End-to-end check against a running relay: node tests/sync.live.js wss://your-server [code]
+// Give one of its codes if it is private (ROOMS).
 import assert from 'node:assert/strict';
 import * as C from '../web/core.js';
 import {Link, newCode, offerPin, claimPin} from '../web/link.js';
@@ -10,6 +11,7 @@ const open = (url, on) => {
     ws.onclose = ws.onerror = () => on.close();
     return {send: t => ws.readyState === 1 && ws.send(t), close: () => ws.close()};
 };
+const server = process.argv[2] ?? assert.fail('which server? node tests/sync.live.js wss://your-server [code]');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // Networks differ, so wait for the result instead of a fixed time.
 async function until(ok, what) {
@@ -17,20 +19,21 @@ async function until(ok, what) {
 }
 function device() {
     const d = {s: C.defaults()};
-    d.link = new Link({open, state: () => d.s, applied: () => {}, status: t => { d.status = t; }});
+    d.link = new Link({open, relay: server, state: () => d.s, applied: () => {}, status: t => { d.status = t; }});
     d.do = (fn, ...a) => { fn(d.s, ...a, Date.now()); d.link.changed(); };
     return d;
 }
 
-const code = newCode(), laptop = device(), phone = device();
+const code = process.argv[3] ?? newCode(), laptop = device(), phone = device();
 laptop.link.start(code);
 await until(() => laptop.status === 'Linked', 'first device linked');
 
-const {pin} = await offerPin(open, code);
+const {pin} = await offerPin(open, code, server);
 assert.match(pin, /^\d{6}$/);
-assert.equal(await claimPin(open, pin === '000000' ? '000001' : '000000'), null);
-assert.equal(await claimPin(open, pin), code);
-assert.equal(await claimPin(open, pin), null, 'a pin works once');
+assert.equal(await claimPin(open, pin === '000000' ? '000001' : '000000', server), null);
+assert.equal(await claimPin(open, pin, server), code);
+assert.equal(await claimPin(open, pin, server), code, 'the same code links a third device');
+assert.equal((await offerPin(open, code, server)).pin, pin, 'asking again shows the same code');
 
 laptop.do(C.start, 'work', 25);
 await wait(1500);

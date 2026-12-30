@@ -15,7 +15,8 @@ function relay() {
             send: text => {
                 const m = JSON.parse(text);
                 if (m.type === 'hello') return reply({type: 'hello', now: Date.now(), t0: m.t0, doc});
-                if (!doc || m.at >= doc.at) doc = {at: m.at, state: m.state};
+                if (doc && m.at <= doc.at) return reply({type: 'doc', doc});
+                doc = {at: m.at, state: m.state};
                 reply({type: 'ok', at: doc.at});
             },
         };
@@ -62,4 +63,18 @@ test('pairing keeps asking until a connection gets through', async () => {
     assert.equal((await ask(open, {type: 'offer'}, 'x', 5, 1000)).pin, '123456');
     assert.deepEqual([tries, closed], [3, 3]);
     await assert.rejects(ask((_u, on) => { queueMicrotask(on.close); return {close() {}}; }, {}, 'x', 5, 30), /offline/);
+});
+
+test('two changes in the same millisecond both count', async t => {
+    const {open, doc} = relay(), d = device(open), now = Date.now();
+    t.after(() => d.link.stop());
+    d.link.join('b'.repeat(32));
+    await settle();
+    C.start(d.s, 'work', 25, now);
+    d.link.changed(now);
+    C.toggle(d.s, now);
+    d.link.changed(now);
+    await settle();
+    assert.equal(doc().state.running, false);
+    assert.equal(d.s.running, false);
 });

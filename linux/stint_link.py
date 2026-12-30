@@ -1,8 +1,13 @@
-"""web/link.js for the Linux menu bar: linked devices show one timer, the newest action wins, one made offline is sent on return.
+"""web/link.js in Python: linking through a server of your own (sync/), for devices that are apart. The newest action wins; one made
+offline is sent on return. Stint has no server itself: devices on the same Wi-Fi link directly, with stint_lan.
 Standard library only. Everything but the socket's own threads runs on the caller's main loop, through post(fn) and later(ms, fn)."""
 import base64, json, os, re, secrets, socket, ssl, struct, threading, time, urllib.parse
 
-RELAY = os.environ.get('STINT_RELAY', 'wss://stint-sync.muritu.top')
+
+def address(text):
+    """An address as typed, made into wss://host, or None."""
+    m = re.fullmatch(r'(?:(?:https|wss)://)?([a-z0-9.-]+\.[a-z]{2,}(?::\d+)?)/?', str(text or '').strip().lower())
+    return m and 'wss://' + m[1]
 
 
 def now(): return int(time.time() * 1000)
@@ -114,11 +119,13 @@ def adopt(s, w, offset):
 class Link:
     def __init__(self, state, applied, changed, post, later, path):
         self.state, self.applied, self.redraw, self.post, self.later, self.path = state, applied, changed, post, later, path
-        self.code, self.pending, self.status = None, None, ''
+        self.code, self.pending, self.status, self.server = None, None, '', None
         self.sock, self.offset, self.at, self.ready, self.seen, self.tries, self.turn = None, 0, 0, False, None, 0, 0
+        self.last = 0
         try:
             d = json.load(open(path))
-            if re.fullmatch('[a-f0-9]{32}', d['code']):
+            self.server = address(d.get('server'))
+            if self.server and re.fullmatch('[a-f0-9]{32}', d['code']):
                 self.pending = d.get('pending')
                 self.start(d['code'])
         except (OSError, ValueError, KeyError, TypeError):
@@ -129,7 +136,7 @@ class Link:
             return os.path.exists(self.path) and os.remove(self.path)
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with os.fdopen(os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
-            json.dump({'code': self.code, 'pending': self.pending}, f)
+            json.dump({'code': self.code, 'pending': self.pending, 'server': self.server}, f)
 
     def start(self, code):
         self._drop()
@@ -149,7 +156,9 @@ class Link:
 
     def changed(self, at=None):
         if self.code and shared(self.state, 0) != self.seen:
-            self.seen, self.pending = shared(self.state, 0), at or now()
+            # It builds on the state before it, so it is always the later one, even within one millisecond or with clocks slightly apart.
+            self.last = max(at or now(), self.last + 1, self.at - self.offset + 1)
+            self.seen, self.pending = shared(self.state, 0), self.last
             self.keep()
             self._flush()
 
@@ -174,7 +183,7 @@ class Link:
 
         def on(_sock, kind, text):
             self.post(lambda: turn == self.turn and {'open': self._hello, 'text': lambda: self._receive(text), 'close': self._lost}[kind]())
-        self.sock = Socket(f'{RELAY}/r/{self.code}', on)
+        self.sock = Socket(f'{self.server}/r/{self.code}', on)
         self._after(25_000, lambda: self.ready or self._lost())
 
     def _lost(self):
@@ -252,7 +261,7 @@ class Link:
 
         def attempt():
             if not done[0]:
-                socks.append(Socket(RELAY + '/pair', on))
+                socks.append(Socket(self.server + '/pair', on))
                 self.later(every, attempt)
         attempt()
         self.later(give_up, lambda: end(None))

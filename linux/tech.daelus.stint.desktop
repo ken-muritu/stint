@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Stint
+GenericName=Focus timer
+Comment=Work in stints, rest in between
+Exec=stint
+Icon=tech.daelus.stint
+Terminal=false
+Categories=Utility;Clock;
+Keywords=pomodoro;focus;timer;break;
+StartupNotify=true
+StartupWMClass=tech.daelus.stint
+Actions=toggle;
+
+[Desktop Action toggle]
+Name=Start or pause
+Exec=stint toggle

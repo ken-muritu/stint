@@ -1,6 +1,11 @@
-.vercel
-*.zip
-node_modules
 *.apk
+*.deb
+*.exe
+*.rpm
+*.sig
+*.tar.gz
 *.zip
+.vercel
 __pycache__/
+node_modules
+windows/out/

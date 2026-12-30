@@ -14,13 +14,12 @@ import okhttp3.WebSocketListener;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** web/link.js: linked devices show one timer. The newest action wins; one made offline is sent on return. Main thread only. */
+/** web/link.js: linking through a server of your own (sync/), for devices that are apart. Linked devices show one timer. The newest action wins; one made offline is sent on return. Main thread only. */
 final class Link {
-    static final String RELAY = "https://stint-sync.muritu.top";
     private static final OkHttpClient HTTP = new OkHttpClient();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Engine e;
-    String code, status = "";
+    String code, server = "", status = "";
     long pending = -1;
     private WebSocket socket;
     private long offset, at;
@@ -37,14 +36,20 @@ final class Link {
     }
     static String parse(String t) { Matcher m = Pattern.compile("(?:^|link=)([a-f0-9]{32})\\s*$").matcher(t.trim().toLowerCase()); return m.find() ? m.group(1) : null; }
 
+    /** An address as typed, made into https://host, or null. */
+    static String address(String t) { Matcher m = Pattern.compile("^(?:(?:https|wss)://)?([a-z0-9.-]+\\.[a-z]{2,}(?::\\d+)?)/?$").matcher(t.trim().toLowerCase()); return m.matches() ? "https://" + m.group(1) : null; }
     void start(String c) { stop(); code = c; seen = e.s.shared(0).toString(); connect(); }
     void join(String c) { setPending(-1); start(c); }
     void stop() { code = null; drop(); main.removeCallbacks(connect); status = ""; }
+    private long last;
     void changed(long when) {
         if (code == null) return;
         String now = e.s.shared(0).toString();
         if (now.equals(seen)) return;
-        seen = now; setPending(when); flush();
+        seen = now;
+        // It builds on the state before it, so it is always the later one, even within one millisecond or with clocks slightly apart.
+        last = Math.max(when, Math.max(last + 1, at - offset + 1));
+        setPending(last); flush();
     }
     void wake() { if (code == null) return; if (ready) ping(); else { main.removeCallbacks(connect); drop(); connect(); } }
     private void setPending(long v) { pending = v; e.saveLink(); }
@@ -52,7 +57,7 @@ final class Link {
 
     private interface On { void run(WebSocket w, String text); }
     private WebSocket open(String path, On open, On message, On closed) {
-        return HTTP.newWebSocket(new Request.Builder().url(RELAY + path).build(), new WebSocketListener() {
+        return HTTP.newWebSocket(new Request.Builder().url(server + path).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket w, Response r) { main.post(() -> open.run(w, null)); }
             @Override public void onMessage(WebSocket w, String t) { main.post(() -> message.run(w, t)); }
             @Override public void onClosing(WebSocket w, int c, String r) { w.close(1000, null); main.post(() -> closed.run(w, null)); }

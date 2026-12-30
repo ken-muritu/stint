@@ -1,5 +1,5 @@
 import * as C from './core.js';
-import {Link, newCode, parseCode, linkFor, offerPin, claimPin} from './link.js';
+import {Link, newCode, parseCode, linkFor, serverAddress, offerPin, claimPin} from './link.js';
 import qrcode from './qrcode.js';
 
 const KEY = 'stint';
@@ -184,7 +184,9 @@ const openSocket = (url, on) => {
     return {send: text => { if (ws.readyState === 1) ws.send(text); }, close: () => ws.close()};
 };
 
+if (!serverAddress(memo.server)) memo = {};
 const link = new Link({
+    relay: memo.server,
     open: openSocket,
     state: () => s,
     applied: () => { save(); buildPresets(); syncBoxes(); bookChime(); update(); },
@@ -199,30 +201,40 @@ function showLinked() {
     if (!memo.code) { $('linked').hidden = true; $('offer').hidden = true; }
 }
 
-function join(code) {
-    memo = {code};
+function join(code, server) {
+    memo = {code, server};
     remember();
-    link.join(code);
+    link.join(code, server);
     showLinked();
 }
 
+// The address of the person's own server; asks for it when missing.
+function server() {
+    const at = memo.server ?? serverAddress($('server').value);
+    if (!at) { $('note').textContent = 'Enter the address of your server first.'; $('server').focus(); }
+    return at;
+}
+const why = e => e.message === 'closed' ? 'This server is private.' : 'Could not reach the server. Check the address and your connection.';
+
 async function showCode() {
     if (offering) return;
+    const at = server();
+    if (!at) return;
     offering = true;
     $('note').textContent = '';
     const code = memo.code ?? newCode();
     try {
-        const {pin, ttl} = await offerPin(openSocket, code);
+        const {pin, ttl} = await offerPin(openSocket, code, at);
         // Link only once there is a code to give out, so being offline leaves nothing behind.
-        if (!memo.code) join(code);
+        if (!memo.code) join(code, at);
         else if (memo.code !== code) return;
         $('pin').textContent = `${pin.slice(0, 3)} ${pin.slice(3)}`;
-        drawQr(linkFor(memo.code));
+        drawQr(linkFor(memo.code, at));
         $('offer').hidden = false;
         clearTimeout(showCode.timer);
         showCode.timer = setTimeout(() => { $('offer').hidden = true; }, ttl);
-    } catch (_e) {
-        $('note').textContent = 'Could not get a code. Check your connection and try again.';
+    } catch (e) {
+        $('note').textContent = why(e);
     } finally {
         offering = false;
     }
@@ -247,29 +259,31 @@ $('show').onclick = showCode;
 $('another').onclick = showCode;
 $('unlink').onclick = () => { link.stop(); memo = {}; remember(); showLinked(); };
 $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(linkFor(memo.code)); $('note').textContent = 'Link copied.'; }
-    catch (_e) { $('note').textContent = linkFor(memo.code); }
+    try { await navigator.clipboard.writeText(linkFor(memo.code, memo.server)); $('note').textContent = 'Link copied.'; }
+    catch (_e) { $('note').textContent = linkFor(memo.code, memo.server); }
 };
 $('join').onsubmit = async e => {
     e.preventDefault();
+    const at = server();
+    if (!at) return;
     const typed = $('code').value;
     const digits = typed.replace(/\s/g, '');
     let code = parseCode(typed);
     if (!code && /^\d{6}$/.test(digits)) {
-        try { code = await claimPin(openSocket, digits); }
-        catch (_e) { $('note').textContent = 'Could not check the code. Try again in a minute.'; return; }
+        try { code = await claimPin(openSocket, digits, at); }
+        catch (e2) { $('note').textContent = why(e2); return; }
     }
     if (!code) { $('note').textContent = 'That code is wrong or has expired.'; return; }
     $('code').value = '';
     $('note').textContent = '';
-    join(code);
+    join(code, at);
 };
 
 // Opened from a QR code or a copied link.
-const invited = parseCode(location.hash);
-if (invited) {
+const invited = parseCode(location.hash), host = serverAddress(location.hash.match(/server=([^&]+)/)?.[1]);
+if (invited && host) {
     history.replaceState(null, '', location.pathname);
-    if (invited !== memo.code && confirm('Link this device to that timer? Both will show and control the same one.')) join(invited);
+    if (invited !== memo.code && confirm(`Link this device to that timer through ${host.slice(6)}? Both will show and control the same one.`)) join(invited, host);
 }
 // A link just accepted has already started.
 if (memo.code && !link.active) link.start(memo.code);
@@ -279,7 +293,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // Point each visitor at the instructions for their device.
 const ua = navigator.userAgent;
-const os = /iPhone|iPad/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'desktop';
+const os = /iPhone|iPad/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /CrOS/.test(ua) ? 'desktop' : /Linux/.test(ua) ? 'linux' : /Windows/.test(ua) ? 'windows' : 'desktop';
 document.querySelector(`[data-os="${os}"]`)?.classList.add('mine');
 
 navigator.serviceWorker?.register('sw.js');
