@@ -232,20 +232,27 @@ class Link:
         self.keep()
         self.applied()
 
-    def ask(self, question, then):
-        """One question, one answer on the pairing socket; then(None) when offline."""
-        done = [False]
+    def ask(self, question, then, every=6000, give_up=48_000):
+        """One question, one answer on the pairing socket. On a poor connection it keeps asking on fresh
+        sockets and the first answer counts; then(None) when none came."""
+        done, socks = [False], []
 
         def end(answer):
             if not done[0]:
                 done[0] = True
-                sock.close()
+                for x in socks:
+                    x.close()
                 then(answer)
 
         def on(who, kind, text):
             if kind == 'open':
                 who.send(question)
-            else:
-                self.post(lambda: end(json.loads(text) if kind == 'text' else None))
-        sock = Socket(RELAY + '/pair', on)
-        self.later(25_000, lambda: end(None))
+            elif kind == 'text':
+                self.post(lambda: end(json.loads(text)))
+
+        def attempt():
+            if not done[0]:
+                socks.append(Socket(RELAY + '/pair', on))
+                self.later(every, attempt)
+        attempt()
+        self.later(give_up, lambda: end(None))

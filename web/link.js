@@ -142,24 +142,30 @@ export class Link {
     }
 }
 
-// One question, one answer, on the pairing socket.
-function ask(open, message, relay) {
+// One question, one answer, on the pairing socket. On a poor connection it keeps asking on fresh sockets; the first answer counts.
+export function ask(open, message, relay, every = 6000, giveUp = 48000) {
     return new Promise((resolve, reject) => {
-        let socket = null, done = false;
+        const sockets = [];
+        let done = false;
         const finish = (fn, value) => {
             if (done) return;
             done = true;
+            clearInterval(again);
             clearTimeout(timer);
-            socket?.close();
+            for (const x of sockets) x.close();
             fn(value);
         };
-        const offline = () => finish(reject, new Error('offline'));
-        const timer = setTimeout(offline, 25000);
-        socket = open(`${relay}/pair`, {
-            open: () => socket.send(JSON.stringify(message)),
-            message: text => { try { finish(resolve, JSON.parse(text)); } catch (_e) { offline(); } },
-            close: offline,
-        });
+        const attempt = () => {
+            const socket = open(`${relay}/pair`, {
+                open: () => { if (!done) socket.send(JSON.stringify(message)); },
+                message: text => { try { finish(resolve, JSON.parse(text)); } catch (_e) { /* the next attempt */ } },
+                close: () => {},
+            });
+            sockets.push(socket);
+        };
+        const again = setInterval(attempt, every);
+        const timer = setTimeout(() => finish(reject, new Error('offline')), giveUp);
+        attempt();
     });
 }
 

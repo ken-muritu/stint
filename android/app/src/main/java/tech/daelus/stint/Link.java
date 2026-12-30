@@ -104,11 +104,13 @@ final class Link {
         seen = e.s.shared(0).toString(); e.applied();
     }
 
-    /** One question, one answer on the pairing socket; null when offline. */
+    /** One question, one answer on the pairing socket. On a poor connection it keeps asking on fresh sockets; the first answer counts. Null when none came. */
     void ask(JSONObject q, Consumer<JSONObject> then) {
-        boolean[] done = {false}; WebSocket[] w = {null};
-        Consumer<JSONObject> end = a -> { if (done[0]) return; done[0] = true; if (w[0] != null) w[0].cancel(); then.accept(a); };
-        w[0] = open("/pair", (x, t) -> x.send(q.toString()), (x, t) -> { try { end.accept(new JSONObject(t)); } catch (JSONException z) { end.accept(null); } }, (x, t) -> end.accept(null));
-        main.postDelayed(() -> end.accept(null), 25000);
+        boolean[] done = {false}; java.util.List<WebSocket> open = new java.util.ArrayList<>();
+        Consumer<JSONObject> end = a -> { if (done[0]) return; done[0] = true; for (WebSocket w : open) w.cancel(); then.accept(a); };
+        for (int i = 0; i < 8; i++) main.postDelayed(() -> {
+            if (!done[0]) open.add(open("/pair", (x, t) -> x.send(q.toString()), (x, t) -> { try { end.accept(new JSONObject(t)); } catch (JSONException z) { /* the next attempt */ } }, (x, t) -> { }));
+        }, i * 6000L);
+        main.postDelayed(() -> end.accept(null), 48000);
     }
 }

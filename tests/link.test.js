@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../web/core.js';
-import {Link} from '../web/link.js';
+import {Link, ask} from '../web/link.js';
 
 // A stand-in relay that keeps one document, newest action wins.
 function relay() {
@@ -50,4 +50,16 @@ test('actions taken before linking never overwrite the room', async t => {
 
     assert.equal(joiner.s.mode, 'work');
     assert.equal(doc().state.mode, 'work');
+});
+
+test('pairing keeps asking until a connection gets through', async () => {
+    let tries = 0, closed = 0;
+    const open = (_url, on) => {
+        const works = ++tries === 3;
+        queueMicrotask(() => works ? on.open() : on.close());
+        return {send: () => queueMicrotask(() => on.message('{"type":"pin","pin":"123456"}')), close: () => { closed += 1; }};
+    };
+    assert.equal((await ask(open, {type: 'offer'}, 'x', 5, 1000)).pin, '123456');
+    assert.deepEqual([tries, closed], [3, 3]);
+    await assert.rejects(ask((_u, on) => { queueMicrotask(on.close); return {close() {}}; }, {}, 'x', 5, 30), /offline/);
 });
