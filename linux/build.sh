@@ -32,9 +32,9 @@ License: MIT
 URL: https://focus.daelus.co.ke
 BuildArch: noarch
 AutoReqProv: no
-Requires: python3 >= 3.9, (python3-gobject or python3-gi), gtk4
-Requires: (python3-cairo or python3-pycairo or python3-gobject-cairo)
-Requires: (gtk4 or typelib-1_0-Gtk-4_0)
+# Fedora's names, or openSUSE's.
+Requires: python3 >= 3.9, python3-gobject, (python3-gobject-cairo or python3-cairo)
+Requires: (typelib(Gtk) = 4.0 if distribution-release else gtk4), (typelib(cairo) if distribution-release else gobject-introspection)
 Recommends: adwaita-icon-theme
 %description
 Work in stints, rest in between. Links with Stint on your phone and other computers over the same Wi-Fi, without a server or an account.
